@@ -2,7 +2,9 @@
   "repoId": "s1liconcow/sqlitecg",
   "sqlitecg": {
     "r2": "s3://s1liconcow-sqlitecg/indexes",
-    "publicUrl": "https://raw.githubusercontent.com/s1liconcow/sqlitecg/main/.sqlitecg"
+    "publicUrl": "https://pub-c0e3985c6e8c4bb5ba1ef8172f99e95c.r2.dev/indexes"
   },
-  "exclude": [".sqlitecg/**"]
+  "exclude": [
+    ".sqlitecg/**"
+  ]
 }
