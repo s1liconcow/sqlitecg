@@ -58,6 +58,7 @@ import {
   jsonDeepEqual,
   removeMarkedSection,
   upsertInstructionsEntry,
+  getMcpServerConfig,
 } from './shared';
 import {
   SPANNERCG_SECTION_END,
@@ -124,9 +125,10 @@ function parseConfig(text: string): Record<string, any> {
 }
 
 function getOpencodeServerEntry(): { type: string; command: string[]; enabled: boolean } {
+  const mcp = getMcpServerConfig();
   return {
     type: 'local',
-    command: ['spannercg', 'serve', '--mcp'],
+    command: [mcp.command, ...mcp.args],
     enabled: true,
   };
 }

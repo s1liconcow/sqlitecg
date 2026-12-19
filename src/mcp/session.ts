@@ -76,6 +76,11 @@ export const SERVER_INFO = {
  * env or it will fail only in the weeks after a release ships.
  */
 export function initializeInstructions(base: string, notice: string | null = getUpdateNotice()): string {
+  if (process.env.SPANNERCG_BACKEND === 'sqlite') {
+    return 'SQLiteCG queries local SQLite indexes. Use spannercg_list_repos to discover registered checkouts and cached repositories. ' +
+      'Call spannercg_explore with a query and optional repo or projectPath. With no default project, select a repo or projectPath. ' +
+      'Cached results reflect the published revision. If full source was omitted, use the available symbols and call relationships.';
+  }
   if (!notice) return base;
   return (
     `${base}\n\n---\n${notice} This server keeps running the old version until ` +

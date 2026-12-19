@@ -80,6 +80,7 @@ import {
   jsonDeepEqual,
   readJsonFile,
   writeJsonFile,
+  getMcpServerConfig,
 } from './shared';
 
 function unifiedConfigDir(): string {
@@ -155,6 +156,10 @@ function resolveCodegraphCommand(): string {
  * header.
  */
 function buildAntigravityEntry(): { command: string; args: string[] } {
+  if (process.env.SPANNERCG_BACKEND === 'sqlite') {
+    const { command, args } = getMcpServerConfig();
+    return { command, args };
+  }
   return {
     command: resolveCodegraphCommand(),
     args: ['serve', '--mcp'],

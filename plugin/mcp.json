@@ -3,10 +3,8 @@
   "mcpServers": {
     "spannercg": {
       "type": "stdio",
-      "command": "npx",
+      "command": "sqlitecg",
       "args": [
-        "-y",
-        "@google-cloud/spannercg@0.1.19",
         "serve",
         "--mcp"
       ]

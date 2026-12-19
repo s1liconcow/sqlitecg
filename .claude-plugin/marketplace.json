@@ -1,25 +1,26 @@
 {
-  "name": "spannercg",
+  "name": "sqlitecg",
   "owner": {
-    "name": "The SpannerCG Authors"
+    "name": "SQLiteCG contributors"
   },
   "metadata": {
-    "description": "Shared code intelligence and knowledge graph served from Google Cloud Spanner."
+    "description": "Query code graphs locally with SQLite. Search symbols, explore call paths, and cache team indexes distributed through S3."
   },
   "plugins": [
     {
-      "name": "spannercg",
+      "name": "sqlitecg",
       "source": "./plugin",
-      "description": "Shared code graph on Cloud Spanner: verbatim source, call paths, and blast radius in one call.",
+      "description": "Query code graphs locally with SQLite. Search symbols, explore call paths, and cache team indexes distributed through S3.",
       "category": "development",
-      "homepage": "https://github.com/cloudspannerecosystem/spannercg#readme",
-      "repository": "https://github.com/cloudspannerecosystem/spannercg",
+      "homepage": "https://github.com/s1liconcow/sqlitecg#readme",
+      "repository": "https://github.com/s1liconcow/sqlitecg",
       "license": "MIT",
       "keywords": [
-        "spanner",
+        "sqlite",
         "code-graph",
         "code-intelligence",
-        "mcp"
+        "mcp",
+        "s3"
       ]
     }
   ]

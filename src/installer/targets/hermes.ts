@@ -32,7 +32,7 @@ import {
   Location,
   WriteResult,
 } from './types';
-import { atomicWriteFileSync } from './shared';
+import { atomicWriteFileSync, getMcpServerConfig } from './shared';
 
 type LineRange = { start: number; end: number };
 
@@ -258,12 +258,13 @@ function escapeRegExp(value: string): string {
 }
 
 function renderCodeGraphMcpChild(): string[] {
+  const mcp = getMcpServerConfig();
+  const quote = (s: string) => process.env.SPANNERCG_BACKEND === 'sqlite' ? JSON.stringify(s) : s;
   return [
     '  spannercg:',
-    '    command: spannercg',
+    '    command: ' + quote(mcp.command),
     '    args:',
-    '      - serve',
-    '      - --mcp',
+    ...mcp.args.map(arg => '      - ' + quote(arg)),
     '    timeout: 120',
     '    connect_timeout: 60',
     '    enabled: true',

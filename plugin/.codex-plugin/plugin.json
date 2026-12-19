@@ -1,35 +1,36 @@
 {
-  "name": "spannercg",
-  "version": "0.1.19",
-  "description": "Shared code graph on Cloud Spanner: verbatim source, call paths, and blast radius in one call.",
+  "name": "sqlitecg",
+  "version": "0.1.20",
+  "description": "Query code graphs locally with SQLite. Search symbols, explore call paths, and cache team indexes distributed through S3.",
   "author": {
-    "name": "The SpannerCG Authors",
-    "url": "https://github.com/cloudspannerecosystem/spannercg"
+    "name": "SQLiteCG contributors",
+    "url": "https://github.com/s1liconcow/sqlitecg"
   },
-  "homepage": "https://github.com/cloudspannerecosystem/spannercg#readme",
-  "repository": "https://github.com/cloudspannerecosystem/spannercg",
+  "homepage": "https://github.com/s1liconcow/sqlitecg#readme",
+  "repository": "https://github.com/s1liconcow/sqlitecg",
   "license": "MIT",
   "keywords": [
-    "spanner",
+    "sqlite",
     "code-graph",
     "code-intelligence",
-    "mcp"
+    "mcp",
+    "s3"
   ],
   "skills": "./skills/",
   "mcpServers": "./.codex-plugin/.mcp.json",
   "interface": {
-    "displayName": "SpannerCG",
-    "shortDescription": "Shared code graph on Cloud Spanner",
-    "developerName": "The SpannerCG Authors",
+    "displayName": "SQLiteCG",
+    "shortDescription": "Local SQLite code graphs with optional S3 distribution",
+    "developerName": "SQLiteCG contributors",
     "category": "Developer Tools",
     "capabilities": [
       "Read"
     ],
-    "websiteURL": "https://github.com/cloudspannerecosystem/spannercg",
+    "websiteURL": "https://github.com/s1liconcow/sqlitecg",
     "defaultPrompt": [
       "How does a request reach the database in this repository?",
-      "Which repositories are available on our SpannerCG instance?",
-      "Set up SpannerCG to connect to my team's Spanner instance"
+      "Which repositories are cached locally?",
+      "Set up SQLiteCG to query my team’s S3 indexes"
     ],
     "logo": "./assets/logo.svg",
     "composerIcon": "./assets/logo.svg"

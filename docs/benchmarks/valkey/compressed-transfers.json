@@ -1,0 +1,57 @@
+{
+  "graph": {
+    "sqlite_bytes": 70197248,
+    "gzip_bytes": 16294927,
+    "saved_percent": 76.79,
+    "revision": "6a3f40e843f4374a7d165c2a8dd1fb75590f04d1",
+    "sqlite_sha256": "6b8c9a9cca1b094dfde20c2493d75328c506a0b95b5eb84504150b5f8c42b681",
+    "gzip_sha256": "9e6e2e45aaabb93643fcb64ae382cf33d8a5db825df3f9329e12210edfe36cca"
+  },
+  "source": {
+    "sqlite_bytes": 86102016,
+    "gzip_bytes": 20075101,
+    "saved_percent": 76.68,
+    "revision": "6a3f40e843f4374a7d165c2a8dd1fb75590f04d1",
+    "sqlite_sha256": "5a4e248f813b0aa21cfab98751adefac1890987b1029670b6c935a052ab89546",
+    "gzip_sha256": "fae4282ffa0a7f6ba39ca5e512be949517cfe662bb1e77259ac98fa0a356417e"
+  },
+  "mcp": {
+    "method": "spannercg_search",
+    "environment": "Offline with a downloaded source-enabled Valkey index. Two launches of the packaged Codex MCP command in an otherwise empty project with matching repoId. After tool discovery, node with source, callees and callers.",
+    "searches_ms": [
+      7.597,
+      11.421,
+      4.316,
+      7.215,
+      7.673,
+      13.965,
+      5.49,
+      6.457,
+      5.469,
+      8.733,
+      5.781,
+      5.594,
+      4.871,
+      8.77,
+      8.294,
+      5.063,
+      5.584,
+      3.914,
+      8.152,
+      12.149
+    ],
+    "median_ms": 6.836,
+    "launches": 2,
+    "distinct_daemons": 1,
+    "tool_count": 9
+  },
+  "setup": {
+    "version": "0.1.20",
+    "distribution": "S3 via Moto on loopback",
+    "object_downloads": 2,
+    "manifest_only_repeat_pulls": 2,
+    "sqlite_quick_check": "ok",
+    "nodes": 24432,
+    "edges": 94981
+  }
+}

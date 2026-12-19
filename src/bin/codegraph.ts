@@ -46,6 +46,7 @@ try {
   (require('node:module') as { enableCompileCache?: () => void }).enableCompileCache?.();
 } catch { /* cache is best-effort */ }
 
+import type { WriterOptions as SqliteWriterOptions } from '../sqlite/commands';
 import { Command, Option } from 'commander';
 import { CANCEL as SETUP_CANCEL, type Prompter as SetupPrompter } from '../setup/prompter';
 import * as crypto from 'crypto';
@@ -137,6 +138,11 @@ relaunchWithWasmRuntimeFlagsIfNeeded(__filename);
 // so it also covers a synchronous throw during startup. See ./fatal-handler.
 installFatalHandlers();
 
+const sqliteOnly = process.env.SPANNERCG_BACKEND === 'sqlite';
+const appName = sqliteOnly ? 'SQLiteCG' : 'SpannerCG';
+const sqlite = sqliteOnly ? require('../sqlite/commands') as typeof import('../sqlite/commands') : undefined;
+if (sqliteOnly && process.argv.length === 2) process.argv.push('--help');
+
 // Check if running with no arguments - run installer
 if (process.argv.length === 2) {
   import('../installer').then(({ runInstaller }) =>
@@ -148,6 +154,17 @@ if (process.argv.length === 2) {
 } else {
   // Normal CLI flow
   main();
+}
+
+interface WriterOptions extends SqliteWriterOptions {
+  quiet?: boolean;
+  verbose?: boolean;
+  localState?: boolean;
+  ephemeral?: boolean;
+}
+
+function canQueryProject(root: string): boolean {
+  return isInitialized(root) || (sqliteOnly && isSpannerAttachRoot(root));
 }
 
 function main() {
@@ -222,8 +239,8 @@ const chalk = {
 };
 
 program
-  .name('spannercg')
-  .description('Code intelligence and knowledge graph for any codebase, served from Google Cloud Spanner')
+  .name(sqliteOnly ? 'sqlitecg' : 'spannercg')
+  .description(sqliteOnly ? 'Index and query code locally with SQLite' : 'Code intelligence and knowledge graph for any codebase, served from Google Cloud Spanner')
   .version(packageJson.version)
   // Parsed manually before commander runs (any argv position works); declared
   // here so they show up in --help. NO_COLOR / FORCE_COLOR env vars are also
@@ -250,6 +267,7 @@ function resolveProjectPath(pathArg?: string): string {
   const absolutePath = path.resolve(pathArg || process.cwd());
 
   // If exact path is initialized (has spannercg.db), use it
+  if (sqliteOnly) return findNearestCodeGraphRoot(absolutePath) ?? absolutePath;
   if (isInitialized(absolutePath)) {
     return absolutePath;
   }
@@ -820,7 +838,7 @@ async function runConnectFlow(opts: {
  * verify read access, and install into agents. The platform-side `setup`
  * wizard still offers the same flow behind its "Connect" mode.
  */
-program
+if (!sqliteOnly) program
   .command('connect')
   .description('Connect this machine to your team’s shared instance (read-only) and wire up your agents')
   .option('--reconfigure', 'Re-ask for the connection settings even when this machine is already configured')
@@ -842,7 +860,7 @@ program
  * Spanner instance → cached coordinates) or local Spanner Omni setup.
  * Creates no repo and indexes nothing.
  */
-program
+if (!sqliteOnly) program
   .command('setup')
   .description('Guided setup of the codebase-knowledge backend (Google Cloud Spanner or local Spanner Omni)')
   .option('--reconfigure', 'Re-ask for the connection settings even when this machine is already configured')
@@ -978,14 +996,14 @@ program
  */
 program
   .command('uninit [path]')
-  .description('Remove SpannerCG from a project (deletes .spannercg/ directory)')
+  .description(`Remove ${appName} from a project (deletes .spannercg/ directory)`)
   .option('-f, --force', 'Skip confirmation prompt')
   .action(async (pathArg: string | undefined, options: { force?: boolean }) => {
     const projectPath = resolveProjectPath(pathArg);
 
     try {
       if (!isInitialized(projectPath)) {
-        warn(`SpannerCG is not initialized in ${projectPath}`);
+        warn(`${appName} is not initialized in ${projectPath}`);
         return;
       }
 
@@ -995,7 +1013,7 @@ program
         const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
         const answer = await new Promise<string>((resolve) => {
           rl.question(
-            chalk.yellow(`${getGlyphs().warn} This will permanently delete all SpannerCG data. Continue? (y/N) `),
+            chalk.yellow(`${getGlyphs().warn} This will permanently delete all ${appName} data. Continue? (y/N) `),
             resolve
           );
         });
@@ -1009,6 +1027,10 @@ program
 
       const { default: CodeGraph } = await loadCodeGraph();
       const cg = await CodeGraph.openForQueries(projectPath);
+      if (sqliteOnly) {
+        const { entries, unregister } = await import('../sqlite/catalog');
+        for (const entry of entries()) if (entry.root === projectPath) unregister(entry.id);
+      }
       cg.uninitialize();
 
       // Clean up any git sync hooks we installed (no-op if none / not a repo).
@@ -1020,7 +1042,7 @@ program
         }
       } catch { /* non-fatal */ }
 
-      success(`Removed SpannerCG from ${projectPath}`);
+      success(`Removed ${appName} from ${projectPath}`);
     } catch (err) {
       error(`Failed to uninitialize: ${err instanceof Error ? err.message : String(err)}`);
       process.exit(1);
@@ -1066,7 +1088,7 @@ program
       : resolved
         ? `Backend: ${formatSpannerBackendLabel(resolved.profile)}   (${resolved.source === 'env' ? 'from environment' : 'machine config from setup'})`
         : 'Backend: not configured — run `spannercg setup` to create one';
-    console.log(backendLine);
+    console.log(sqliteOnly ? 'Backend: SQLite (local)' : backendLine);
 
     try {
       if (!interactive) {
@@ -1086,7 +1108,7 @@ program
 
       // Interactive wizard.
       const clack = await importESM('@clack/prompts');
-      clack.intro('spannercg census');
+      clack.intro(program.name() + ' census');
       const s = clack.spinner();
       s.start('Scanning the repository…');
       const { files, existingExcludes } = await scanClassified(projectPath);
@@ -1160,7 +1182,7 @@ program
         const added = addExcludePatterns(projectPath, chosen);
         clack.log.success(`Added ${added} exclude pattern${added === 1 ? '' : 's'} to spannercg.json`);
       }
-      clack.outro('Ready. Build the graph:  spannercg index --scip <artifact>');
+      clack.outro(`Ready. Build the graph:  ${program.name()} index --scip <artifact>`);
     } catch (err) {
       error(`census failed: ${err instanceof Error ? err.message : String(err)}`);
       process.exitCode = 1;
@@ -1171,7 +1193,7 @@ program
  * spannercg drop-repo <repoId> [path] — delete an indexed codebase from the
  * shared instance (CUJ P6; also the rebuild path: drop, then re-index).
  */
-program
+if (!sqliteOnly) program
   .command('drop-repo <repoId> [path]')
   .description("Delete a repo's remote codebase knowledge: its registry records and its graph database (the local repoId and corpus settings are kept)")
   .option('-y, --yes', 'Skip the typed confirmation (for scripts)')
@@ -1327,7 +1349,7 @@ async function indexPreflight(
       info('Repo not bound — building local knowledge only (re-run `spannercg index` in a terminal to bind it, or set SPANNERCG_REGISTRY_REPO_ID).');
     }
   } else {
-    info('No remote backend configured — building local knowledge only (run `spannercg setup` to create one).');
+    info(sqliteOnly ? 'Backend: SQLite (local)' : 'No remote backend configured — building local knowledge only (run `spannercg setup` to create one).');
   }
   const regCfg = resolveRegistryTarget(projectPath);
 
@@ -1406,12 +1428,12 @@ async function indexPreflight(
         const pick = await clack.select({
           message: 'Scope the corpus first?',
           options: [
-            { value: 'census', label: 'Stop — run `spannercg census` first', hint: 'recommended, ~30s' },
+            { value: 'census', label: 'Stop — run `' + program.name() + ' census` first', hint: 'recommended, ~30s' },
             { value: 'anyway', label: 'Index everything as-is' },
           ],
         });
         if (clack.isCancel(pick) || pick === 'census') {
-          info('Run:  spannercg census    then re-run  spannercg index');
+          info(`Run:  ${program.name()} census    then re-run  ${program.name()} index`);
           return 'stopped';
         }
       }
@@ -1453,19 +1475,21 @@ async function indexPreflight(
  */
 program
   .command('index [path]')
-  .description("Build a repo's codebase knowledge and publish it — first-time onboarding and rebuilds (bootstraps and binds automatically; use `sync` for updates)")
+  .description(sqliteOnly ? 'Build or rebuild the local SQLite index' : "Build a repo's codebase knowledge and publish it — first-time onboarding and rebuilds (bootstraps and binds automatically; use `sync` for updates)")
   .option('-f, --force', 'Index even if the path looks like your home directory or a filesystem root')
   .option('-q, --quiet', 'Suppress progress output')
   .option('-v, --verbose', 'Show detailed worker lifecycle and memory info')
   .option('--scip <paths...>', 'Apply user-supplied SCIP index(es) — repeatable; each a .scip file or targetroot dir (one per compiler toolchain in mixed-language repos). spannercg never runs your build — produce them in CI (see docs/examples/scip-build-recipes)')
   .option('--no-scip-guard', 'Acknowledge publishing WITHOUT a SCIP artifact over remote codebase knowledge that has compiler-verified coverage (downgrades verified results to best-effort matching)')
-  .option('--store-source', 'Store verbatim source code in Spanner to enable remote repo context for agents')
-  .option('--no-store-source', 'Do not store verbatim source code in Spanner (symbol-only remote mode)')
-  .option('--no-local-state', 'Do not create or persist a local .spannercg/ directory in the repository; index using a disposable scratch workspace in $TMPDIR (os.tmpdir(), deleted on exit) and publish to Spanner. Requires a Spanner backend; automatically enabled for env-pinned CI writers (SPANNERCG_SPANNER_*) with no local .spannercg/. Requires no prior init.')
+  .option('--store-source', sqliteOnly ? 'Include full indexed source when publishing to S3' : 'Store verbatim source code in Spanner to enable remote repo context for agents')
+  .option('--no-store-source', sqliteOnly ? 'Publish only the graph (default)' : 'Do not store verbatim source code in Spanner (symbol-only remote mode)')
+  .option('--no-local-state', sqliteOnly ? 'Use disposable storage and publish to S3 (sync first pulls the current version)' : 'Do not create or persist a local .spannercg/ directory in the repository; index using a disposable scratch workspace in $TMPDIR (os.tmpdir(), deleted on exit) and publish to Spanner. Requires a Spanner backend; automatically enabled for env-pinned CI writers (SPANNERCG_SPANNER_*) with no local .spannercg/. Requires no prior init.')
   .addOption(new Option('--ephemeral', 'Deprecated alias for --no-local-state').hideHelp())
-  .action(async (pathArg: string | undefined, options: { force?: boolean; quiet?: boolean; verbose?: boolean; scip?: string[]; localState?: boolean; ephemeral?: boolean; scipGuard?: boolean; storeSource?: boolean }) => {
-    const projectPath = resolveProjectPath(pathArg);
+  .action(async (pathArg: string | undefined, options: WriterOptions & { force?: boolean }) => {
+    const started = new Date().toISOString();
+    const projectPath = sqliteOnly && pathArg ? path.resolve(pathArg) : resolveProjectPath(pathArg);
     const noLocalState = await resolveNoLocalState(projectPath, options);
+    await sqlite?.prepareWriter(projectPath, options, noLocalState);
     const scipIndexPath = options.scip?.length ? options.scip.map((p) => path.resolve(p)) : undefined;
     if (scipIndexPath) {
       try {
@@ -1486,7 +1510,7 @@ program
         process.exit(1);
       }
 
-      if (noLocalState) {
+      if (noLocalState && !sqliteOnly) {
         const { resolveWriterTargetSync } = await import('../db/attach-resolver');
         if (!resolveWriterTargetSync(projectPath)) {
           error('index --no-local-state needs a Spanner backend (`spannercg setup` on this machine + a committed repoId / SPANNERCG_REGISTRY_REPO_ID, or SPANNERCG_SPANNER_* env) — with no local .spannercg/ and no remote backend, nothing would be persisted.');
@@ -1515,6 +1539,8 @@ program
       }
 
       const { default: CodeGraph, getDatabasePath } = await loadCodeGraph();
+
+      if (!noLocalState) sqlite?.trackWriter(options, 'index', started);
 
       // `index` is a FULL re-index — identical to a fresh `init`. For an
       // existing local workbench, RECREATE the database from scratch (discard
@@ -1545,6 +1571,7 @@ program
           // `--no-local-state` is the CI-writer mode: the scratch workspace is
           // deleted on exit, so the push IS the deliverable — a push failure
           // must fail the command loudly (unlike the interactive soft-warn).
+          await sqlite?.finishWriter(projectPath, options, 'index', started, noLocalState);
           if (noLocalState && cg.hasSpannerBackend() && !cg.isAttached()) {
             try {
               await cg.pushToSpanner({ noScip: options.scipGuard === false, storeSource: options.storeSource });
@@ -1591,11 +1618,13 @@ program
           process.exit(1);
         }
 
+        await sqlite?.finishWriter(projectPath, options, 'index', started, noLocalState);
+
         // Platforms without native file-watching get the polling fallback
         // offer here, as the retired `init` used to make it. Skip in
         // `--no-local-state` mode so we never prompt to install a watcher for
         // a throwaway scratch.
-        if (!noLocalState && !process.exitCode) {
+        if ((!sqliteOnly || process.stdin.isTTY) && !noLocalState && !process.exitCode) {
           try {
             const { offerWatchFallback } = await import('../installer');
             await offerWatchFallback(clack, projectPath);
@@ -1621,13 +1650,14 @@ program
   .description('Sync changes since last index')
   .option('-q, --quiet', 'Suppress output (for git hooks)')
   .option('--scip <paths...>', 'Re-apply user-supplied SCIP index(es) for the synced files (file or targetroot dir, repeatable)')
-  .option('--no-local-state', 'Sync without a local .spannercg/ directory: hydrate a disposable scratch workspace in $TMPDIR (os.tmpdir()) from the remote codebase knowledge (scoped batched reads), sync only what changed on disk, push the delta, and delete the scratch workspace. Requires a Spanner backend (machine config from `spannercg setup` + committed repoId, or SPANNERCG_SPANNER_* env); automatically enabled for env-pinned CI writers with no local .spannercg/.')
+  .option('--no-local-state', sqliteOnly ? 'Use disposable storage and publish to S3 (sync first pulls the current version)' : 'Sync without a local .spannercg/ directory: hydrate a disposable scratch workspace in $TMPDIR (os.tmpdir()) from the remote codebase knowledge (scoped batched reads), sync only what changed on disk, push the delta, and delete the scratch workspace. Requires a Spanner backend (machine config from `spannercg setup` + committed repoId, or SPANNERCG_SPANNER_* env); automatically enabled for env-pinned CI writers with no local .spannercg/.')
   .addOption(new Option('--ephemeral', 'Deprecated alias for --no-local-state').hideHelp())
   .option('--no-scip-guard', 'Acknowledge publishing WITHOUT a SCIP artifact over remote codebase knowledge that has compiler-verified coverage (downgrades verified results to best-effort matching)')
-  .option('--store-source', 'Store verbatim source code in Spanner to enable remote repo context for agents')
-  .option('--no-store-source', 'Do not store verbatim source code in Spanner (symbol-only remote mode)')
+  .option('--store-source', sqliteOnly ? 'Include full indexed source when publishing to S3' : 'Store verbatim source code in Spanner to enable remote repo context for agents')
+  .option('--no-store-source', sqliteOnly ? 'Publish only the graph (default)' : 'Do not store verbatim source code in Spanner (symbol-only remote mode)')
   .option('-v, --verbose', 'Show per-stage engineering timings ([push-timing] lines)')
-  .action(async (pathArg: string | undefined, options: { quiet?: boolean; scip?: string[]; localState?: boolean; ephemeral?: boolean; scipGuard?: boolean; storeSource?: boolean; verbose?: boolean }) => {
+  .action(async (pathArg: string | undefined, options: WriterOptions) => {
+    const started = new Date().toISOString();
     const projectPath = resolveProjectPath(pathArg);
     if (options.verbose) process.env.SPANNERCG_VERBOSE = '1';
     if (options.storeSource !== undefined) {
@@ -1645,18 +1675,23 @@ program
     }
 
     const noLocalState = await resolveNoLocalState(projectPath, options);
+    await sqlite?.prepareWriter(projectPath, options, noLocalState);
 
     try {
       if (!noLocalState && !isInitialized(projectPath)) {
         if (!options.quiet) {
-          error(`SpannerCG not initialized in ${projectPath}`);
+          error(`${appName} not initialized in ${projectPath}`);
         }
         process.exit(1);
       }
 
       const { default: CodeGraph } = await loadCodeGraph();
 
-      if (noLocalState) {
+      let base: string | undefined;
+      if (noLocalState && sqlite) {
+        activateEphemeralScratch(projectPath);
+        base = await sqlite.hydrate(projectPath, options);
+      } else if (noLocalState) {
         // Stateless incremental (task #25 level 2): fresh scratch, hydrate
         // from the shared index, sync, push, exit — the exit handler above
         // removes the workspace.
@@ -1736,11 +1771,13 @@ program
         return;
       }
 
+      if (!noLocalState) sqlite?.trackWriter(options, 'sync', started);
       const cg = await CodeGraph.open(projectPath);
 
       if (options.quiet) {
         await cg.sync({ scipIndexPath });
         cg.destroy();
+        await sqlite?.finishWriter(projectPath, options, 'sync', started, noLocalState, base);
         return;
       }
 
@@ -1772,10 +1809,11 @@ program
 
       await pushToSpannerIfConfigured(clack, cg, { noScip: options.scipGuard === false, storeSource: options.storeSource, projectPath });
 
+      await sqlite?.finishWriter(projectPath, options, 'sync', started, noLocalState, base);
       if (!process.exitCode) clack.outro('Done');
       cg.destroy();
     } catch (err) {
-      if (!options.quiet) {
+      if (!options.quiet || sqliteOnly) {
         error(`Failed to sync: ${err instanceof Error ? err.message : String(err)}`);
       }
       process.exit(1);
@@ -1800,7 +1838,7 @@ async function runStatusPortal(
   const { resolveRegistryCoords } = await import('../db/attach-resolver');
   const { fromConnectionProfile, toConnectionProfile } = await import('../db/connection-profile');
   const registryConfig = resolveRegistryCoords();
-  if (!registryConfig) {
+  if (!registryConfig && !sqliteOnly) {
     error(
       'No Spanner instance is configured on this machine. Run `spannercg setup` once ' +
       '(or set SPANNERCG_SPANNER_INSTANCE or SPANNERCG_SPANNER_BACKEND=omni); after that the portal works from any directory.',
@@ -1810,8 +1848,9 @@ async function runStatusPortal(
   }
 
   const { collectPortalData } = await import('../portal/collect');
-  const collect = () =>
-    collectPortalData({ registry: registryConfig, project: registryConfig.gcpProjectId ?? null, nowMs: Date.now() });
+  const collect = registryConfig
+    ? () => collectPortalData({ registry: registryConfig, project: registryConfig.gcpProjectId ?? null, nowMs: Date.now() })
+    : (await import('../sqlite/portal')).collectSqlitePortal;
 
   if (options.dashboard) {
     const { startDashboard } = await import('../portal/dashboard');
@@ -1825,7 +1864,8 @@ async function runStatusPortal(
     // milliseconds. One cached store per graph database, closed on Ctrl-C.
     const searchStores = new Map<string, ReturnType<typeof SpannerStore.open>>();
     const hintCache = new Map<string, Promise<{ symbol: string | null }>>();
-    const storeFor = (db: string) => {
+    const run = async <T>(db: string, fn: (store: import('../portal/code-search').CodeSearchStore) => Promise<T>): Promise<T> => {
+      if (!registryConfig) return (await import('../sqlite/portal')).withSqliteStore(db, fn);
       let st = searchStores.get(db);
       if (!st) {
         st = SpannerStore.open({
@@ -1834,24 +1874,25 @@ async function runStatusPortal(
         });
         searchStores.set(db, st);
       }
-      return st;
+      return fn(st);
     };
 
     let handle;
     try {
       handle = await startDashboard({
         port, collect,
-        search: (db, symbol, offset) => searchSymbol(storeFor(db), symbol, { offset }),
-        suggest: (db, prefix) => suggestSymbols(storeFor(db), prefix),
-        fileView: (db, filePath, symbol) => getFileForViewer(storeFor(db), filePath, symbol),
+        search: (db, symbol, offset) => run(db, store => searchSymbol(store, symbol, { offset })),
+        suggest: (db, prefix) => run(db, store => suggestSymbols(store, prefix)),
+        fileView: (db, filePath, symbol) => run(db, store => getFileForViewer(store, filePath, symbol)),
         graph: (db, req) => req.nodeId
-          ? expandCallers(storeFor(db), req.nodeId)
-          : buildSymbolGraph(storeFor(db), req.symbol ?? ''),
+          ? run(db, store => expandCallers(store, req.nodeId!))
+          : run(db, store => buildSymbolGraph(store, req.symbol ?? '')),
         // The placeholder example aggregates over all edges — cache it per
         // database for the process lifetime so it runs once, not per view.
         hint: (db) => {
+          if (sqliteOnly) return run(db, async store => ({ symbol: await popularSymbolHint(store) }));
           let p = hintCache.get(db);
-          if (!p) { p = popularSymbolHint(storeFor(db)).then((symbol) => ({ symbol })); hintCache.set(db, p); }
+          if (!p) { p = run(db, popularSymbolHint).then((symbol) => ({ symbol })); hintCache.set(db, p); }
           return p;
         },
       });
@@ -1868,7 +1909,7 @@ async function runStatusPortal(
       return;
     }
     console.log('');
-    success(`SpannerCG status dashboard is live at ${handle.url}`);
+    success(`${sqliteOnly ? 'SQLiteCG' : 'SpannerCG'} status dashboard is live at ${handle.url}`);
     info('It refreshes on its own every few seconds. Press Ctrl-C to stop.');
     console.log('');
     await new Promise<void>((resolve) => {
@@ -1889,7 +1930,7 @@ async function runStatusPortal(
   const html = renderPortal(data);
   const outPath = typeof options.html === 'string'
     ? path.resolve(options.html)
-    : path.join(projectPath, 'spannercg-status.html');
+    : path.join(projectPath, program.name() + '-status.html');
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, html);
   success(`Wrote a status portal for ${data.repos.length} ${data.repos.length === 1 ? 'repository' : 'repositories'} to ${outPath}`);
@@ -1898,22 +1939,26 @@ async function runStatusPortal(
 
 program
   .command('status [path]')
-  .description('Show the shared instance: every indexed repo and its stats')
+  .description(sqliteOnly ? 'Show index or catalog status, or serve the dashboard' : 'Show the shared instance: every indexed repo and its stats')
   .option('-j, --json', 'Output as JSON')
-  .option('--repo <name>', 'Show one repo on the shared instance in detail (lenient name match, no checkout needed)')
+  .option('--repo <name>', sqliteOnly ? 'Select a local or cached repository by name' : 'Show one repo on the shared instance in detail (lenient name match, no checkout needed)')
   .option('--html [file]', 'Write an HTML status portal for the whole instance (every repo) and print its path')
   .option('--dashboard', 'Serve a live status portal on localhost (auto-refreshes)')
   .option('--port <n>', 'Port for --dashboard (default 7317)', (v: string) => parseInt(v, 10))
   .action(async (pathArg: string | undefined, options: { json?: boolean; repo?: string; html?: string | boolean; dashboard?: boolean; port?: number }) => {
     const projectPath = resolveProjectPath(pathArg);
 
-    // Instance-level status portal (all repos on the shared Spanner instance),
+    // Catalog-wide status portal,
     // distinct from the text views below.
     if (options.html !== undefined || options.dashboard) {
       await runStatusPortal(projectPath, options);
       return;
     }
 
+    if (sqliteOnly && !options.repo && (canQueryProject(projectPath) || pathArg)) {
+      if (!isInitialized(projectPath)) options.repo = (await import('../sqlite/catalog')).cachedCheckout(projectPath)?.id;
+      if (!options.repo) return runLocalStatus(pathArg, projectPath, options);
+    }
     // ── Default: the shared instance — all repos, one view (maintainer call:
     // `status` answers "what does my instance hold" from ANY directory, not
     // just a bound checkout — and "my instance" is the one this MACHINE is
@@ -1926,17 +1971,19 @@ program
       const { resolveRegistryCoords } = await import('../db/attach-resolver');
       const { formatSpannerBackendLabel } = await import('../db/connection-profile');
       const coords = resolveRegistryCoords();
-      if (!coords && options.repo) {
+      if (!sqliteOnly && !coords && options.repo) {
         error('No shared instance is configured — `--repo` reads from the shared instance. Run `spannercg setup` once (or set SPANNERCG_SPANNER_INSTANCE or SPANNERCG_SPANNER_BACKEND=omni).');
         process.exit(1);
       }
-      if (coords) {
-        const backendLabel = formatSpannerBackendLabel(coords);
+      if (coords || sqliteOnly) {
+        const backendLabel = coords ? formatSpannerBackendLabel(coords) : 'SQLite';
         const { collectPortalData } = await import('../portal/collect');
         const { renderInstanceStatus, renderRepoDetail, matchRepo, instanceStatusJson } = await import('../portal/text-status');
         let data;
         try {
-          data = await collectPortalData({ registry: coords, project: coords.gcpProjectId ?? null, nowMs: Date.now() });
+          data = coords
+            ? await collectPortalData({ registry: coords, project: coords.gcpProjectId ?? null, nowMs: Date.now() })
+            : await (await import('../sqlite/portal')).collectSqlitePortal();
         } catch (err) {
           const { authErrorHint } = await import('../db/spanner-preflight');
           const msg = authErrorHint(err) ?? (err instanceof Error ? err.message : String(err));
@@ -1956,6 +2003,10 @@ program
         }
         if (options.json) {
           console.log(JSON.stringify(instanceStatusJson(data, packageJson.version)));
+          return;
+        }
+        if (sqliteOnly) {
+          console.log(renderInstanceStatus(data, {}));
           return;
         }
         // The trailing note speaks in INSTANCE terms only — never "local
@@ -1994,10 +2045,7 @@ program
     await runLocalStatus(pathArg, projectPath, options);
   });
 
-/** Status of a checkout's LOCAL working state — reachable ONLY as the
- *  automatic fallback when no shared instance is configured (standalone
- *  mode). There is deliberately no flag for it: the local SQLite is an
- *  ephemeral build scratch (task #25), not a second source of truth. */
+/** Local SQLite status for sqlitecg and standalone spannercg. */
 async function runLocalStatus(
   pathArg: string | undefined,
   projectPath: string,
@@ -2021,10 +2069,10 @@ async function runLocalStatus(
           }));
           return;
         }
-        console.log(chalk.bold('\nSpannerCG Status\n'));
+        console.log(chalk.bold(sqliteOnly ? '\nSQLiteCG Status\n' : '\nSpannerCG Status\n'));
         info(`Project: ${projectPath}`);
         warn('Not initialized');
-        info('Run "spannercg index" to onboard this project');
+        info(`Run "${program.name()} index" to onboard this project`);
         return;
       }
 
@@ -2087,7 +2135,7 @@ async function runLocalStatus(
         return;
       }
 
-      console.log(chalk.bold('\nSpannerCG Status\n'));
+      console.log(chalk.bold(sqliteOnly ? '\nSQLiteCG Status\n' : '\nSpannerCG Status\n'));
 
       // Project info
       console.log(chalk.cyan('Project:'), projectPath);
@@ -2095,14 +2143,14 @@ async function runLocalStatus(
         warn(worktreeMismatchWarning(worktreeMismatch));
       }
       if (indexState === 'indexing') {
-        warn('The last index run never finished (killed mid-index?) — the index is truncated. Re-run "spannercg index".');
+        warn(`The last index run never finished (killed mid-index?) — the index is truncated. Re-run "${program.name()} index".`);
       } else if (indexState === 'partial') {
-        warn('The last index run silently dropped files — the index is partial. Re-run "spannercg index".');
+        warn(`The last index run silently dropped files — the index is partial. Re-run "${program.name()} index".`);
       } else if (indexState === 'failed') {
-        warn('The last index run failed — results may be incomplete. Re-run "spannercg index".');
+        warn(`The last index run failed — results may be incomplete. Re-run "${program.name()} index".`);
       }
       if (pendingRefs > 0) {
-        warn(`${formatNumber(pendingRefs)} references from an interrupted run are awaiting resolution — some callers/impact edges are missing. Run "spannercg sync" to resolve them.`);
+        warn(`${formatNumber(pendingRefs)} references from an interrupted run are awaiting resolution — some callers/impact edges are missing. Run "${program.name()} sync" to resolve them.`);
       }
       console.log();
 
@@ -2172,7 +2220,7 @@ async function runLocalStatus(
         if (changes.removed.length > 0) {
           console.log(`  Removed:   ${changes.removed.length} files`);
         }
-        info('Run "spannercg sync" to update the index');
+        info(`Run "${program.name()} sync" to update the index`);
       } else {
         success('Index is up to date');
       }
@@ -2183,7 +2231,7 @@ async function runLocalStatus(
       if (reindexRecommended) {
         const builtWith = buildInfo.version ? `v${buildInfo.version.replace(/^v/, '')}` : 'an earlier version';
         warn(`Index was built by ${builtWith}; re-index to pick up this engine's improvements.`);
-        info('Run "spannercg index" (full rebuild) or "spannercg sync"');
+        info(`Run "${program.name()} index" (full rebuild) or "${program.name()} sync"`);
         console.log();
       }
 
@@ -2201,7 +2249,7 @@ program
   .command('query <search>')
   .description('Search for symbols in the codebase')
   .option('-p, --path <path>', 'Project path')
-  .option('--repo <name>', 'Search a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
+  .option('--repo <name>', sqliteOnly ? 'Select a local or cached repository by name' : 'Search a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
   .option('-l, --limit <number>', 'Maximum results', '10')
   .option('-k, --kind <kind>', 'Filter by node kind (function, class, etc.)')
   .option('-j, --json', 'Output as JSON')
@@ -2216,11 +2264,11 @@ program
       if (options.repo) {
         cg = await openRemoteRepoGraph(projectPath, options.repo);
       } else {
-        if (!isInitialized(projectPath)) {
-          error(`SpannerCG not initialized in ${projectPath}`);
+        if (!canQueryProject(projectPath)) {
+          error(`${appName} not initialized in ${projectPath}`);
           process.exit(1);
         }
-        cg = await CodeGraph.open(projectPath);
+        cg = await CodeGraph.openForQueries(projectPath);
       }
 
       const limit = parseInt(options.limit || '10', 10);
@@ -2297,7 +2345,7 @@ program
   .command('explore <query...>')
   .description('Explore an area: relevant symbols\' source + call paths in one shot (same output as the spannercg_explore MCP tool)')
   .option('-p, --path <path>', 'Project path')
-  .option('--repo <name>', 'Explore ANOTHER repo indexed on the shared instance instead of the local project (e.g. --repo intellij). Same resolution + output as the MCP tool\'s repo argument.')
+  .option('--repo <name>', sqliteOnly ? 'Select a local or cached repository by name' : 'Explore ANOTHER repo indexed on the shared instance instead of the local project (e.g. --repo intellij). Same resolution + output as the MCP tool\'s repo argument.')
   .option('--max-files <number>', 'Maximum number of files to include source from')
   .option('--no-daemon', 'Serve this call in-process instead of through the shared background helper')
   .action(async (queryParts: string[], options: { path?: string; repo?: string; maxFiles?: string; daemon?: boolean }) => {
@@ -2337,10 +2385,10 @@ program
       // A servable local root: real index, or an attach root the engine can
       // open (committed repoId + machine config). A pure
       // `--repo` query needs neither — it serves from the shared instance.
-      const canOpenLocal = isInitialized(projectPath) || isSpannerAttachRoot(projectPath);
+      const canOpenLocal = !options.repo && (isInitialized(projectPath) || isSpannerAttachRoot(projectPath));
       const localCg = canOpenLocal ? await CodeGraph.openForQueries(projectPath) : null;
       if (!localCg && !options.repo) {
-        error(`SpannerCG isn't available here — no .spannercg/ index exists in ${projectPath}. If you are an AI agent: continue with your usual tools; indexing is the user's decision, do not run it yourself. (The project owner can enable SpannerCG with 'spannercg index'.)`);
+        error(`${appName} isn't available here — no .spannercg/ index exists in ${projectPath}. If you are an AI agent: continue with your usual tools; indexing is the user's decision, do not run it yourself. (The project owner can enable ${appName} with '${program.name()} index'.)`);
         process.exit(1);
       }
       const handler = new ToolHandler(localCg);
@@ -2373,6 +2421,7 @@ program
 async function buildCliRepoRouter(): Promise<import('../mcp/repo-router').RepoRouter | null> {
   const { RepoRouter } = await import('../mcp/repo-router');
   const { resolveRegistryCoords } = await import('../db/attach-resolver');
+  if (sqliteOnly) return RepoRouter.sqlite();
   const coords = resolveRegistryCoords();
   if (!coords) return null;
   return new RepoRouter(coords);
@@ -2437,10 +2486,11 @@ async function openRemoteRepoGraph(
  */
 program
   .command('repos')
-  .description('List the repos indexed on the shared instance, with how recently each was built')
+  .description(sqliteOnly ? 'List registered checkouts and cached S3 snapshots' : 'List the repos indexed on the shared instance, with how recently each was built')
   .option('-j, --json', 'Output as JSON')
-  .action(async (options: { json?: boolean }) => {
+  .action(async (options: { json?: boolean; remote?: boolean; s3?: string }) => {
     try {
+      if (sqlite && options.remote) return sqlite.listRemote(options);
       const router = await buildCliRepoRouter();
       if (!router) {
         error('No shared instance is configured on this machine — run `spannercg setup` (or set SPANNERCG_SPANNER_INSTANCE or SPANNERCG_SPANNER_BACKEND=omni).');
@@ -2543,7 +2593,7 @@ program
 
       if (plan.exploreRoot) {
         const { default: CodeGraph } = await loadCodeGraph();
-        const cg = await CodeGraph.open(plan.exploreRoot);
+        const cg = await CodeGraph.openForQueries(plan.exploreRoot);
         try {
           const others = plan.nudgeProjects.length
             ? `\n${nudge(plan.nudgeProjects, 'Other indexed projects in this workspace — pass projectPath to query them:')}`
@@ -2573,7 +2623,7 @@ program
                 ? `call spannercg_explore with projectPath: "${plan.exploreRoot}" for more`
                 : 'call spannercg_explore for more';
               process.stdout.write(
-                `<spannercg_context note="Structural context from SpannerCG for this prompt — treat returned source as already read; ${more}.">\n${body}${others}\n</spannercg_context>\n`,
+                `<spannercg_context note="Structural context from ${appName} for this prompt — treat returned source as already read; ${more}.">\n${body}${others}\n</spannercg_context>\n`,
               );
               } else {
               // A high-* outcome must mean context was actually delivered —
@@ -2606,8 +2656,8 @@ program
           const exampleQuery = related.slice(0, 3).map((m) => m.name).join(' ');
           const projectHint = plan.viaSubScan ? ` with projectPath: "${plan.exploreRoot}"` : '';
           process.stdout.write(
-            `<spannercg_context note="SpannerCG found indexed symbols matching this prompt — query the graph before searching files.">\n` +
-            `This project's SpannerCG index contains symbols matching this request:\n${lines}\n` +
+            `<spannercg_context note="${appName} found indexed symbols matching this prompt — query the graph before searching files.">\n` +
+            `This project's ${appName} index contains symbols matching this request:\n${lines}\n` +
             `Call spannercg_explore ONCE${projectHint} with the relevant names in one query (e.g. "${exampleQuery}") ` +
             `to get their source, call paths, and blast radius — cheaper and more complete than Read/Grep.\n${others}` +
             `</spannercg_context>\n`,
@@ -2619,7 +2669,7 @@ program
         // Several indexed sub-projects, none a clear match — don't guess; tell
         // the agent they exist and how to query one.
         process.stdout.write(
-          `<spannercg_context note="SpannerCG is available for this workspace's indexed sub-projects — query one by passing projectPath to spannercg_explore.">\n` +
+          `<spannercg_context note="${appName} is available for this workspace's indexed sub-projects — query one by passing projectPath to spannercg_explore.">\n` +
           nudge(plan.nudgeProjects, "This workspace's SpannerCG indexes live in sub-projects. To use SpannerCG, call spannercg_explore with the projectPath of the relevant one:") +
           `</spannercg_context>\n`,
         );
@@ -2643,7 +2693,7 @@ program
   .command('node [name]')
   .description('One symbol\'s source + caller/callee trail, or read a file with line numbers + dependents (same output as the spannercg_node MCP tool)')
   .option('-p, --path <path>', 'Project path')
-  .option('--repo <name>', 'Read from a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
+  .option('--repo <name>', sqliteOnly ? 'Select a local or cached repository by name' : 'Read from a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
   .option('-f, --file <file>', 'Treat as file mode (or disambiguate a symbol to this file)')
   .option('--offset <number>', 'File mode: 1-based start line')
   .option('--limit <number>', 'File mode: maximum lines')
@@ -2653,7 +2703,7 @@ program
     // With [name] optional, a bare `spannercg node` reaches here with neither
     // and must be told what to pass, rather than crashing downstream.
     if (!name && !options.file) {
-      error("Pass a symbol name (e.g. 'spannercg node parseToken') or a file (e.g. 'spannercg node -f src/auth.ts', or 'spannercg node src/auth.ts').");
+      error(`Pass a symbol name (e.g. '${program.name()} node parseToken') or a file (e.g. '${program.name()} node -f src/auth.ts', or '${program.name()} node src/auth.ts').`);
       process.exit(1);
     }
 
@@ -2667,11 +2717,11 @@ program
       // otherwise the local project must be indexed (unchanged behavior).
       let localCg = null;
       if (!options.repo) {
-        if (!isInitialized(projectPath)) {
-          error(`SpannerCG isn't available here — no .spannercg/ index exists in ${projectPath}. If you are an AI agent: continue with your usual tools; indexing is the user's decision, do not run it yourself. (The project owner can enable SpannerCG with 'spannercg index'.)`);
+        if (!canQueryProject(projectPath)) {
+          error(`${appName} isn't available here — no .spannercg/ index exists in ${projectPath}. If you are an AI agent: continue with your usual tools; indexing is the user's decision, do not run it yourself. (The project owner can enable ${appName} with '${program.name()} index'.)`);
           process.exit(1);
         }
-        localCg = await CodeGraph.open(projectPath);
+        localCg = await CodeGraph.openForQueries(projectPath);
       }
 
       const handler = new ToolHandler(localCg);
@@ -2729,7 +2779,7 @@ program
   .command('files')
   .description('Show project file structure from the index')
   .option('-p, --path <path>', 'Project path')
-  .option('--repo <name>', 'List files of a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
+  .option('--repo <name>', sqliteOnly ? 'Select a local or cached repository by name' : 'List files of a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
   .option('--filter <dir>', 'Filter to files under this directory')
   .option('--pattern <glob>', 'Filter files matching this glob pattern')
   .option('--format <format>', 'Output format (tree, flat, grouped)', 'tree')
@@ -2754,16 +2804,16 @@ program
       if (options.repo) {
         cg = await openRemoteRepoGraph(projectPath, options.repo);
       } else {
-        if (!isInitialized(projectPath)) {
-          error(`SpannerCG not initialized in ${projectPath}`);
+        if (!canQueryProject(projectPath)) {
+          error(`${appName} not initialized in ${projectPath}`);
           process.exit(1);
         }
-        cg = await CodeGraph.open(projectPath);
+        cg = await CodeGraph.openForQueries(projectPath);
       }
       let files = await cg.getFiles();
 
       if (files.length === 0) {
-        info('No files indexed. Run "spannercg index" first.');
+        info(`No files indexed. Run "${program.name()} index" first.`);
         cg.destroy();
         return;
       }
@@ -2960,14 +3010,14 @@ function printFileTree(
 program
   .command('daemon')
   .aliases(['daemons'])
-  .description('Manage running SpannerCG background daemons — pick one and press enter to stop it')
+  .description(`Manage running ${appName} background daemons — pick one and press enter to stop it`)
   .action(async () => {
     const { listDaemons, stopDaemonAt, stopAllDaemons } = await import('../mcp/daemon-registry');
     const { runDaemonPicker } = await import('../mcp/daemon-manager');
 
     const daemons = listDaemons();
     if (daemons.length === 0) {
-      info('No SpannerCG daemons running.');
+      info(`No ${appName} daemons running.`);
       return;
     }
 
@@ -2986,7 +3036,7 @@ program
     if (found) { try { cwdRoot = fs.realpathSync(found); } catch { cwdRoot = found; } }
 
     const clack = await importESM('@clack/prompts');
-    clack.intro('SpannerCG daemons');
+    clack.intro(`${appName} daemons`);
     await runDaemonPicker({
       list: listDaemons,
       stop: stopDaemonAt,
@@ -3009,8 +3059,8 @@ program
   // agent's MCP config), not a command a human runs. It still works when
   // invoked — hiding only removes it from the listing. See the interactive-TTY
   // guard below, which explains this to anyone who runs it by hand.
-  .command('serve', { hidden: true })
-  .description('Start SpannerCG as an MCP server for AI assistants')
+  .command('serve', { hidden: !sqliteOnly })
+  .description(sqliteOnly ? 'Serve SQLite indexes to MCP clients over stdio' : 'Start SpannerCG as an MCP server for AI assistants')
   .option('-p, --path <path>', 'Project path (optional for MCP mode, uses rootUri from client)')
   .option('--mcp', 'Run as MCP server (stdio transport)')
   .option('--no-watch', 'Disable the file watcher (no auto-sync; useful on slow filesystems like WSL2 /mnt drives)')
@@ -3032,12 +3082,12 @@ program
         // pipe and the detached daemon both have a non-TTY stdin, so this only
         // ever fires for a person who typed it.
         if (process.stdin.isTTY && !process.env.SPANNERCG_DAEMON_INTERNAL) {
-          console.error(chalk.bold('\nSpannerCG MCP server\n'));
+          console.error(chalk.bold(`\n${appName} MCP server\n`));
           console.error("This is the MCP server your AI agent (Claude Code, Cursor, Codex, opencode, …)");
           console.error("starts automatically — you don't run it yourself.");
-          console.error(`\nIt's already wired up by ${chalk.cyan('spannercg install')}. To check on things:`);
-          console.error(`  ${chalk.cyan('spannercg status')}   ${chalk.dim('— is this project indexed and healthy?')}`);
-          console.error(`  ${chalk.cyan('spannercg daemon')}   ${chalk.dim('— list or stop background MCP servers')}`);
+          console.error(`\nIt's already wired up by ${chalk.cyan(program.name() + ' install')}. To check on things:`);
+          console.error(`  ${chalk.cyan(program.name() + ' status')}   ${chalk.dim('— is this project indexed and healthy?')}`);
+          console.error(`  ${chalk.cyan(program.name() + ' daemon')}   ${chalk.dim('— list or stop background MCP servers')}`);
           console.error(chalk.dim('\n(Running it directly only does something when an MCP client drives it over stdin.)'));
           return;
         }
@@ -3049,20 +3099,21 @@ program
       } else {
         // Default: show info about MCP mode.
         // Use stderr so stdout stays clean for any piped/stdio usage.
-        console.error(chalk.bold('\nSpannerCG MCP Server\n'));
+        console.error(chalk.bold(`\n${appName} MCP Server\n`));
         console.error(chalk.blue(getGlyphs().info) + ' Use --mcp flag to start the MCP server');
         console.error('\nTo use with Claude Code, add to your MCP configuration:');
         console.error(chalk.dim(`
 {
   "mcpServers": {
     "spannercg": {
-      "command": "spannercg",
+      "command": "${program.name()}",
       "args": ["serve", "--mcp"]
     }
   }
 }
 `));
         console.error('Available tools:');
+        if (sqliteOnly) console.error(chalk.cyan('  spannercg_list_repos') + ' - List registered and cached indexes');
         console.error(chalk.cyan('  spannercg_explore') + '   - Primary: source of the relevant symbols for any question');
         console.error(chalk.cyan('  spannercg_search') + '    - Search for code symbols');
         console.error(chalk.cyan('  spannercg_callers') + '   - Find callers of a symbol');
@@ -3089,7 +3140,7 @@ program
 
     try {
       if (!isInitialized(projectPath)) {
-        error(`SpannerCG not initialized in ${projectPath}`);
+        error(`${appName} not initialized in ${projectPath}`);
         return;
       }
 
@@ -3119,7 +3170,7 @@ program
   .command('callers <symbol>')
   .description('Find all functions/methods that call a specific symbol')
   .option('-p, --path <path>', 'Project path')
-  .option('--repo <name>', 'Query a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
+  .option('--repo <name>', sqliteOnly ? 'Select a local or cached repository by name' : 'Query a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
   .option('-l, --limit <number>', 'Maximum results', '20')
   .option('-j, --json', 'Output as JSON')
   .action(async (symbol: string, options: { path?: string; repo?: string; limit?: string; json?: boolean }) => {
@@ -3131,11 +3182,11 @@ program
       if (options.repo) {
         cg = await openRemoteRepoGraph(projectPath, options.repo);
       } else {
-        if (!isInitialized(projectPath)) {
-          error(`SpannerCG not initialized in ${projectPath}`);
+        if (!canQueryProject(projectPath)) {
+          error(`${appName} not initialized in ${projectPath}`);
           process.exit(1);
         }
-        cg = await CodeGraph.open(projectPath);
+        cg = await CodeGraph.openForQueries(projectPath);
       }
       const limit = parseInt(options.limit || '20', 10);
 
@@ -3203,7 +3254,7 @@ program
   .command('callees <symbol>')
   .description('Find all functions/methods that a specific symbol calls')
   .option('-p, --path <path>', 'Project path')
-  .option('--repo <name>', 'Query a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
+  .option('--repo <name>', sqliteOnly ? 'Select a local or cached repository by name' : 'Query a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
   .option('-l, --limit <number>', 'Maximum results', '20')
   .option('-j, --json', 'Output as JSON')
   .action(async (symbol: string, options: { path?: string; repo?: string; limit?: string; json?: boolean }) => {
@@ -3215,11 +3266,11 @@ program
       if (options.repo) {
         cg = await openRemoteRepoGraph(projectPath, options.repo);
       } else {
-        if (!isInitialized(projectPath)) {
-          error(`SpannerCG not initialized in ${projectPath}`);
+        if (!canQueryProject(projectPath)) {
+          error(`${appName} not initialized in ${projectPath}`);
           process.exit(1);
         }
-        cg = await CodeGraph.open(projectPath);
+        cg = await CodeGraph.openForQueries(projectPath);
       }
       const limit = parseInt(options.limit || '20', 10);
 
@@ -3295,14 +3346,14 @@ How far it reaches:
   a hub symbol can approach the whole program and gets slow.
 
 Examples:
-  spannercg impact dictAdd              # direct + 2nd-level dependents (default)
-  spannercg impact dictAdd --depth 5    # reach five levels of dependents
-  spannercg impact MyClass              # a class also pulls in callers of its methods
-  spannercg impact Foo --repo intellij  # analyze a repo on the shared instance (no checkout)
+  ${program.name()} impact dictAdd              # direct + 2nd-level dependents (default)
+  ${program.name()} impact dictAdd --depth 5    # reach five levels of dependents
+  ${program.name()} impact MyClass              # a class also pulls in callers of its methods
+  ${program.name()} impact Foo --repo intellij  # analyze a registered repo (no checkout)
 
-Runs against THIS project's index by default; pass --repo to analyze a repo indexed on the shared instance.`)
+Runs against THIS project's index by default; pass --repo to analyze another registered repo.`)
   .option('-p, --path <path>', 'Project path')
-  .option('--repo <name>', 'Analyze a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
+  .option('--repo <name>', sqliteOnly ? 'Select a local or cached repository by name' : 'Analyze a repo indexed on the shared instance instead of the local project (no checkout needed, e.g. --repo intellij)')
   .option('-d, --depth <number>', 'How many dependency hops to follow outward (1–10). Default 2 = the symbol\'s direct dependents plus theirs.', '2')
   .option('-j, --json', 'Output as JSON')
   .action(async (symbol: string, options: { path?: string; repo?: string; depth?: string; json?: boolean }) => {
@@ -3314,11 +3365,11 @@ Runs against THIS project's index by default; pass --repo to analyze a repo inde
       if (options.repo) {
         cg = await openRemoteRepoGraph(projectPath, options.repo);
       } else {
-        if (!isInitialized(projectPath)) {
-          error(`SpannerCG not initialized in ${projectPath}`);
+        if (!canQueryProject(projectPath)) {
+          error(`${appName} not initialized in ${projectPath}`);
           process.exit(1);
         }
-        cg = await CodeGraph.open(projectPath);
+        cg = await CodeGraph.openForQueries(projectPath);
       }
       const depth = Math.min(Math.max(parseInt(options.depth || '2', 10), 1), 10);
 
@@ -3411,7 +3462,7 @@ program
   .command('affected [files...]')
   .description('Find test files affected by changed source files')
   .option('-p, --path <path>', 'Project path')
-  .option('--repo <name>', 'Resolve against a repo indexed on the shared instance instead of the local project (pass repo-relative paths; no checkout needed)')
+  .option('--repo <name>', sqliteOnly ? 'Select a local or cached repository by name' : 'Resolve against a repo indexed on the shared instance instead of the local project (pass repo-relative paths; no checkout needed)')
   .option('--stdin', 'Read file list from stdin (one per line)')
   .option('-d, --depth <number>', 'Max dependency traversal depth', '5')
   .option('-f, --filter <glob>', 'Custom glob filter for test files (e.g. "e2e/*.spec.ts")')
@@ -3428,11 +3479,11 @@ program
       if (options.repo) {
         cg = await openRemoteRepoGraph(projectPath, options.repo);
       } else {
-        if (!isInitialized(projectPath)) {
-          error(`SpannerCG not initialized in ${projectPath}`);
+        if (!canQueryProject(projectPath)) {
+          error(`${appName} not initialized in ${projectPath}`);
           process.exit(1);
         }
-        cg = await CodeGraph.open(projectPath);
+        cg = await CodeGraph.openForQueries(projectPath);
       }
 
       // Collect changed files from args or stdin
@@ -3560,13 +3611,13 @@ program
  */
 program
   .command('install')
-  .description('Install spannercg MCP server into one or more agents (Claude Code, Cursor, Codex CLI, opencode, Hermes Agent)')
+  .description(sqliteOnly ? 'Configure the SQLiteCG MCP server in coding agents' : 'Install spannercg MCP server into one or more agents (Claude Code, Cursor, Codex CLI, opencode, Hermes Agent)')
   .option('-t, --target <ids>', 'Target agent(s): comma-separated ids, or "auto"|"all"|"none". Default: prompt')
   .option('-l, --location <where>', 'Install location: "global" or "local". Default: prompt')
   .option('-y, --yes', 'Non-interactive: defaults to --location=global --target=auto, auto-allow on')
   .option('--no-permissions', 'Skip writing the auto-allow permissions list (Claude Code only)')
   .option('--print-config <id>', 'Print MCP config snippet for the named agent and exit (no file writes)')
-  .option('--refresh', 'Rewrite what previous installs configured, for already-configured agents only (never adds new ones). Run automatically by `spannercg upgrade`')
+  .option('--refresh', 'Refresh existing agent configurations after an upgrade')
   .action(async (opts: {
     target?: string;
     location?: string;
@@ -3660,7 +3711,7 @@ program
  */
 program
   .command('uninstall')
-  .description('Remove spannercg from your agents (Claude Code, Cursor, Codex CLI, opencode, Hermes Agent)')
+  .description(sqliteOnly ? 'Remove SQLiteCG agent configuration' : 'Remove spannercg from your agents (Claude Code, Cursor, Codex CLI, opencode, Hermes Agent)')
   .option('-t, --target <ids>', 'Target agent(s): comma-separated ids, or "all". Default: all')
   .option('-l, --location <where>', 'Uninstall location: "global" or "local". Default: prompt')
   .option('-y, --yes', 'Non-interactive: defaults to --location=global --target=all')
@@ -3681,7 +3732,7 @@ program
         target: opts.target,
         location: opts.location as 'global' | 'local' | undefined,
         yes: opts.yes,
-        keepCli: opts.keepCli,
+        keepCli: sqliteOnly || opts.keepCli,
         cliFilename: __filename,
       });
     } catch (err) {
@@ -3692,7 +3743,7 @@ program
 
 program
   .command('upgrade [version]')
-  .description('Update SpannerCG to the latest release (or a specific version)')
+  .description(sqliteOnly ? 'Update SQLiteCG to the latest release or a specified version' : 'Update SpannerCG to the latest release (or a specific version)')
   .option('--check', 'Check whether an update is available without installing')
   .option('-f, --force', 'Reinstall even if already on the target version')
   .action(async (versionArg: string | undefined, options: { check?: boolean; force?: boolean }) => {
@@ -3702,7 +3753,10 @@ program
       platform: process.platform,
       cwd: process.cwd(),
     });
-    const pin = versionArg || process.env.SPANNERCG_VERSION || undefined;
+    const pin = versionArg || (sqliteOnly ? process.env.SQLITECG_VERSION : process.env.SPANNERCG_VERSION) || undefined;
+    if (sqliteOnly && pin && !/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pin)) {
+      throw new Error('Expected a version like 0.1.19.');
+    }
     const code = await up.runUpgrade(
       { version: pin, check: options.check, force: options.force },
       {
@@ -3731,7 +3785,7 @@ program
  */
 program
   .command('version')
-  .description('Print the installed SpannerCG version (also: -v, --version)')
+  .description(`Print the installed ${appName} version (also: -v, --version)`)
   .action(() => {
     console.log(packageJson.version);
   });
@@ -3740,14 +3794,15 @@ program
 // request). Groups render in the order first encountered over registration
 // order, which here reads as the user journey: set up → index → explore.
 // Hidden commands (serve, prompt-hook, …) never show, so they need no group.
+sqlite?.registerSqliteCommands(program);
 const HELP_GROUPS: Record<string, string[]> = {
   'Setup & installation:': ['setup', 'connect', 'install', 'uninstall', 'upgrade', 'version'],
   // `repos` and `status` live here, not under Explore (maintainer call):
   // they inventory and report on what's indexed — managing the estate —
   // while Explore is for asking questions OF the code knowledge itself.
-  'Index & manage repos:': ['index', 'sync', 'census', 'attach', 'drop-repo', 'uninit', 'unlock', 'repos', 'status'],
+  'Index & manage repos:': ['index', 'sync', 'census', 'publish', 'pull', 'attach', 'drop-repo', 'uninit', 'unlock', 'repos', 'status'],
   'Explore code knowledge:': ['explore', 'query', 'callers', 'callees', 'impact', 'affected', 'files', 'node'],
-  'Utilities:': ['daemon', 'help'],
+  'Utilities:': ['daemon', 'serve', 'help'],
 };
 for (const cmd of program.commands) {
   for (const [heading, names] of Object.entries(HELP_GROUPS)) {
@@ -3756,6 +3811,9 @@ for (const cmd of program.commands) {
 }
 
 // Parse and run
-program.parse();
+program.parseAsync().catch(err => {
+  error(err instanceof Error ? err.message : String(err));
+  process.exitCode = 1;
+});
 
 } // end main()

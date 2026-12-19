@@ -12,7 +12,7 @@
  * The module pre-creates the same databases the CLI creates, so its bundled
  * schema copies must stay byte-identical to the CLI's own schema files
  * (`npm run build` refreshes them via copy-assets). The managed sync job must
- * install this package, and the npm package must ship the template.
+ * install the upstream Spanner package, and the npm package must ship the template.
  */
 
 import * as fs from 'fs';
@@ -36,10 +36,9 @@ describe('terraform template', () => {
   });
 
   it.each(['terraform/variables.tf', 'terraform/modules/spannercg/variables.tf'])(
-    '%s defaults sync_spannercg_package to this package',
+    '%s defaults sync_spannercg_package to the upstream Spanner CLI',
     (rel) => {
-      const pkg = JSON.parse(read('package.json')) as { name: string };
-      expect(tfDefault(rel, 'sync_spannercg_package')).toBe(pkg.name);
+      expect(tfDefault(rel, 'sync_spannercg_package')).toBe('@google-cloud/spannercg');
     }
   );
 

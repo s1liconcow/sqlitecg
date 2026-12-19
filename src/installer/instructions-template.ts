@@ -47,7 +47,13 @@ export const SPANNERCG_SECTION_END = '<!-- SPANNERCG_END -->';
  * indexed" claim would send subagents into failing spannercg calls (the
  * noise the unindexed-session policy exists to prevent).
  */
-export const SPANNERCG_INSTRUCTIONS_BLOCK = `${SPANNERCG_SECTION_START}
+export const SPANNERCG_INSTRUCTIONS_BLOCK = process.env.SPANNERCG_BACKEND === 'sqlite'
+  ? `${SPANNERCG_SECTION_START}
+## SQLiteCG
+
+Use spannercg_explore for call paths and source in indexed checkouts. Use spannercg_list_repos to find local and cached indexes, then pass repo to query one without a checkout. The shell equivalent is sqlitecg explore --repo <id> "<query>". Cached source reflects the published revision and may be omitted.
+${SPANNERCG_SECTION_END}`
+  : `${SPANNERCG_SECTION_START}
 ## SpannerCG
 
 In repositories indexed by SpannerCG (a \`.spannercg/\` directory exists at the repo root), reach for it BEFORE grep/find or reading files when you need to understand or locate code:

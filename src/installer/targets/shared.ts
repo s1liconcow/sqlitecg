@@ -30,6 +30,14 @@ import {
  * surrounding wrapper differs. Codex (TOML) builds its own block.
  */
 export function getMcpServerConfig(): { type: string; command: string; args: string[] } {
+  // A source build works even when an IDE has no npm bin directory on PATH.
+  if (process.env.SPANNERCG_BACKEND === 'sqlite') {
+    return {
+      type: 'stdio',
+      command: process.execPath,
+      args: [path.resolve(__dirname, '../../bin/sqlitecg.js'), 'serve', '--mcp'],
+    };
+  }
   return {
     type: 'stdio',
     command: 'spannercg',

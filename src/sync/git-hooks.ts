@@ -83,13 +83,14 @@ function gitHooksDir(projectRoot: string): string | null {
 
 /** The shell snippet (between markers) injected into each hook. */
 function markerBlock(): string {
+  const cli = process.env.SPANNERCG_BACKEND === 'sqlite' ? 'sqlitecg' : 'spannercg';
   return [
     MARKER_BEGIN,
     '# Keeps the SpannerCG index fresh while the live file watcher is off',
     '# (e.g. WSL2 /mnt drives). Runs in the background so it never blocks git.',
     '# Managed by spannercg; remove with `spannercg uninit` or delete this block.',
-    'if command -v spannercg >/dev/null 2>&1; then',
-    '  ( spannercg sync >/dev/null 2>&1 & ) >/dev/null 2>&1',
+    `if command -v ${cli} >/dev/null 2>&1; then`,
+    `  ( ${cli} sync >/dev/null 2>&1 & ) >/dev/null 2>&1`,
     'fi',
     MARKER_END,
   ].join('\n');

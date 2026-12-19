@@ -9,7 +9,7 @@
 
 /**
  * Synchronize the version from root `package.json` into all agent plugin
- * manifests, pinned `@google-cloud/spannercg@<version>` npx invocations,
+ * manifests
  * and `plugin/LICENSE`.
  *
  * Usage:
@@ -33,24 +33,12 @@ if (!version || typeof version !== 'string') {
   process.exit(1);
 }
 
-const PIN_RE = new RegExp(`(${pkgName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}@)\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?`, 'g');
-
 const JSON_MANIFESTS_WITH_VERSION = [
   'plugin/plugin.json',
   'plugin/.antigravity-plugin/plugin.json',
   'plugin/.claude-plugin/plugin.json',
   'plugin/.codex-plugin/plugin.json',
   'plugin/gemini-extension.json',
-];
-
-const FILES_WITH_NPX_PIN = [
-  'plugin/mcp.json',
-  'plugin/mcp_config.json',
-  'plugin/.claude-plugin/plugin.json',
-  'plugin/.codex-plugin/.mcp.json',
-  'plugin/gemini-extension.json',
-  'plugin/skills/spannercg-setup/SKILL.md',
-  'plugin/README.md',
 ];
 
 const dirty = [];
@@ -73,10 +61,6 @@ for (const relPath of JSON_MANIFESTS_WITH_VERSION) {
     data.version = version;
     return JSON.stringify(data, null, 2) + '\n';
   });
-}
-
-for (const relPath of FILES_WITH_NPX_PIN) {
-  updateFile(relPath, (raw) => raw.replace(PIN_RE, `$1${version}`));
 }
 
 const rootLicense = fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8');

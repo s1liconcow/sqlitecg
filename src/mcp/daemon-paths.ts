@@ -39,6 +39,7 @@
 
 import * as crypto from 'crypto';
 import * as os from 'os';
+import { sqliteHome } from '../sqlite/home';
 import * as path from 'path';
 import { codeGraphDirName } from '../directory';
 
@@ -50,7 +51,8 @@ function projectHash(projectRoot: string): string {
   const dirName = codeGraphDirName();
   const resolved = path.resolve(projectRoot);
   const key = dirName === '.spannercg' ? resolved : `${resolved}\0${dirName}`;
-  return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+  const scope = process.env.SPANNERCG_BACKEND === 'sqlite' ? 'sqlite:' + sqliteHome() + '\0' : '';
+  return crypto.createHash('sha256').update(scope + key).digest('hex').slice(0, 16);
 }
 
 /**
@@ -61,7 +63,7 @@ function projectHash(projectRoot: string): string {
  * checkouts that have no local `.spannercg/`).
  */
 export function getDaemonRuntimeDir(projectRoot: string): string {
-  return path.join(os.homedir(), '.spannercg', 'run', projectHash(projectRoot));
+  return path.join(process.env.SPANNERCG_BACKEND === 'sqlite' ? sqliteHome() : path.join(os.homedir(), '.spannercg'), 'run', projectHash(projectRoot));
 }
 
 /**

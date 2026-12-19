@@ -1,0 +1,867 @@
+{
+  "project": "valkey-io/valkey",
+  "commit": "6a3f40e843f4374a7d165c2a8dd1fb75590f04d1",
+  "branch": "unstable",
+  "benchmark": "SQLiteCG 0.1.19, development build from the s1liconcow/sqlitecg workspace",
+  "environment": {
+    "cpu": "AMD EPYC 9V74",
+    "cpu_quota": 4,
+    "memory_quota_gib": 32,
+    "node": "24.22.3",
+    "sqlite": "3.54.1",
+    "system": "Linux x86-64"
+  },
+  "metrics": {
+    "inventory-3": {
+      "revision": "6a3f40e843f4374a7d165c2a8dd1fb75590f04d1",
+      "tree": {
+        "files": 2611,
+        "bytes": 27728624,
+        "lines": 720399
+      },
+      "indexed": {
+        "files": 1020,
+        "bytes": 16441461,
+        "lines": 438107
+      },
+      "languages": {
+        "c": {
+          "files": 844,
+          "bytes": 14428686,
+          "lines": 383034
+        },
+        "cpp": {
+          "files": 84,
+          "bytes": 1524386,
+          "lines": 42203
+        },
+        "yaml": {
+          "files": 45,
+          "bytes": 274198,
+          "lines": 6414
+        },
+        "python": {
+          "files": 17,
+          "bytes": 168207,
+          "lines": 4777
+        },
+        "ruby": {
+          "files": 9,
+          "bytes": 33144,
+          "lines": 1123
+        },
+        "lua": {
+          "files": 20,
+          "bytes": 11887,
+          "lines": 525
+        },
+        "javascript": {
+          "files": 1,
+          "bytes": 953,
+          "lines": 31
+        }
+      },
+      "dirs": {
+        "src": {
+          "files": 345,
+          "bytes": 10613725,
+          "lines": 258904
+        },
+        "deps": {
+          "files": 569,
+          "bytes": 4864391,
+          "lines": 153898
+        },
+        "tests": {
+          "files": 56,
+          "bytes": 649907,
+          "lines": 17458
+        },
+        ".github": {
+          "files": 28,
+          "bytes": 216647,
+          "lines": 4845
+        },
+        "utils": {
+          "files": 17,
+          "bytes": 88337,
+          "lines": 2705
+        },
+        "docs": {
+          "files": 1,
+          "bytes": 4749,
+          "lines": 183
+        },
+        ".cmake-format.yaml": {
+          "files": 1,
+          "bytes": 2947,
+          "lines": 76
+        },
+        ".config": {
+          "files": 2,
+          "bytes": 419,
+          "lines": 19
+        },
+        "codecov.yml": {
+          "files": 1,
+          "bytes": 339,
+          "lines": 19
+        }
+      },
+      "all_c_cpp": 928,
+      "indexed_c_cpp": 928,
+      "missing_from_git": [],
+      "db_bytes": 80531456,
+      "db_unused_bytes": 0,
+      "db_breakdown": {
+        "edges": 15343616,
+        "idx_edges_identity": 11100160,
+        "unresolved_refs": 7950336,
+        "idx_edges_target_kind": 6176768,
+        "idx_edges_source_kind": 5816320,
+        "nodes": 5562368,
+        "idx_unresolved_from_name": 5029888,
+        "idx_unresolved_from_node": 4194304,
+        "nodes_fts_data": 2719744,
+        "idx_unresolved_file_path": 2412544,
+        "name_segment_vocab": 2318336,
+        "idx_edges_kind": 1437696,
+        "sqlite_autoindex_nodes_1": 1339392,
+        "idx_unresolved_name": 1196032,
+        "idx_unresolved_status": 1138688,
+        "idx_unresolved_failed_tail": 1069056,
+        "idx_edges_provenance": 921600,
+        "idx_nodes_file_line": 851968,
+        "idx_nodes_file_path": 790528,
+        "idx_nodes_qualified_name": 671744,
+        "idx_nodes_name": 622592,
+        "idx_nodes_lower_name": 622592,
+        "idx_nodes_kind": 385024,
+        "nodes_fts_docsize": 331776,
+        "idx_nodes_language": 233472,
+        "files": 139264,
+        "sqlite_autoindex_files_1": 45056,
+        "nodes_fts_idx": 20480,
+        "idx_files_modified_at": 20480,
+        "idx_files_language": 16384,
+        "sqlite_schema": 12288,
+        "sqlite_stat1": 4096,
+        "sqlite_sequence": 4096,
+        "sqlite_autoindex_project_metadata_1": 4096,
+        "scip_ext_refs": 4096,
+        "scip_defs": 4096,
+        "schema_versions": 4096,
+        "project_metadata": 4096,
+        "nodes_fts_config": 4096,
+        "idx_scip_ext_refs_file": 4096,
+        "idx_scip_defs_file": 4096
+      },
+      "nodes": 24432,
+      "edges": 94981,
+      "nodes_by_kind": {
+        "function": 14318,
+        "import": 4175,
+        "enum_member": 1204,
+        "variable": 1056,
+        "file": 975,
+        "struct": 954,
+        "type_alias": 712,
+        "method": 379,
+        "constant": 304,
+        "enum": 254,
+        "class": 101
+      },
+      "edges_by_kind": {
+        "calls": 62250,
+        "contains": 23457,
+        "references": 4415,
+        "imports": 3956,
+        "extends": 734,
+        "instantiates": 169
+      },
+      "unresolved": {
+        "failed": 46374
+      },
+      "unresolved_distinct": 3734,
+      "unresolved_top": {
+        "assert": 2474,
+        "ASSERT_EQ": 1943,
+        "EXPECT_EQ": 1482,
+        "serverLog": 1133,
+        "strcasecmp": 1123,
+        "serverAssert": 947,
+        "strcmp": 805,
+        "strlen": 681,
+        "UNUSED": 636,
+        "memcpy": 603
+      },
+      "integrity": "ok",
+      "printf_misattributed_to_lua": 860,
+      "file_errors": 0
+    },
+    "post-sync": {
+      "revision": "6a3f40e843f4374a7d165c2a8dd1fb75590f04d1",
+      "tree": {
+        "files": 2611,
+        "bytes": 27728624,
+        "lines": 720399
+      },
+      "indexed": {
+        "files": 1020,
+        "bytes": 16441461,
+        "lines": 438107
+      },
+      "languages": {
+        "c": {
+          "files": 844,
+          "bytes": 14428686,
+          "lines": 383034
+        },
+        "cpp": {
+          "files": 84,
+          "bytes": 1524386,
+          "lines": 42203
+        },
+        "yaml": {
+          "files": 45,
+          "bytes": 274198,
+          "lines": 6414
+        },
+        "python": {
+          "files": 17,
+          "bytes": 168207,
+          "lines": 4777
+        },
+        "ruby": {
+          "files": 9,
+          "bytes": 33144,
+          "lines": 1123
+        },
+        "lua": {
+          "files": 20,
+          "bytes": 11887,
+          "lines": 525
+        },
+        "javascript": {
+          "files": 1,
+          "bytes": 953,
+          "lines": 31
+        }
+      },
+      "dirs": {
+        "src": {
+          "files": 345,
+          "bytes": 10613725,
+          "lines": 258904
+        },
+        "deps": {
+          "files": 569,
+          "bytes": 4864391,
+          "lines": 153898
+        },
+        "tests": {
+          "files": 56,
+          "bytes": 649907,
+          "lines": 17458
+        },
+        ".github": {
+          "files": 28,
+          "bytes": 216647,
+          "lines": 4845
+        },
+        "utils": {
+          "files": 17,
+          "bytes": 88337,
+          "lines": 2705
+        },
+        "docs": {
+          "files": 1,
+          "bytes": 4749,
+          "lines": 183
+        },
+        ".cmake-format.yaml": {
+          "files": 1,
+          "bytes": 2947,
+          "lines": 76
+        },
+        ".config": {
+          "files": 2,
+          "bytes": 419,
+          "lines": 19
+        },
+        "codecov.yml": {
+          "files": 1,
+          "bytes": 339,
+          "lines": 19
+        }
+      },
+      "all_c_cpp": 928,
+      "indexed_c_cpp": 928,
+      "missing_from_git": [],
+      "db_bytes": 81133568,
+      "db_unused_bytes": 503808,
+      "db_breakdown": {
+        "edges": 15355904,
+        "idx_edges_identity": 11153408,
+        "unresolved_refs": 7954432,
+        "idx_edges_target_kind": 6176768,
+        "idx_edges_source_kind": 5849088,
+        "nodes": 5566464,
+        "idx_unresolved_from_name": 5013504,
+        "idx_unresolved_from_node": 4182016,
+        "nodes_fts_data": 2707456,
+        "idx_unresolved_file_path": 2412544,
+        "name_segment_vocab": 2318336,
+        "idx_edges_kind": 1441792,
+        "sqlite_autoindex_nodes_1": 1339392,
+        "idx_unresolved_name": 1191936,
+        "idx_unresolved_status": 1138688,
+        "idx_unresolved_failed_tail": 1069056,
+        "idx_edges_provenance": 925696,
+        "idx_nodes_file_line": 856064,
+        "idx_nodes_file_path": 794624,
+        "idx_nodes_qualified_name": 675840,
+        "idx_nodes_name": 626688,
+        "idx_nodes_lower_name": 626688,
+        "idx_nodes_kind": 393216,
+        "nodes_fts_docsize": 331776,
+        "idx_nodes_language": 237568,
+        "files": 139264,
+        "sqlite_autoindex_files_1": 45056,
+        "idx_files_modified_at": 20480,
+        "nodes_fts_idx": 16384,
+        "idx_files_language": 16384,
+        "sqlite_schema": 12288,
+        "sqlite_stat1": 4096,
+        "sqlite_sequence": 4096,
+        "sqlite_autoindex_project_metadata_1": 4096,
+        "scip_ext_refs": 4096,
+        "scip_defs": 4096,
+        "schema_versions": 4096,
+        "project_metadata": 4096,
+        "nodes_fts_config": 4096,
+        "idx_scip_ext_refs_file": 4096,
+        "idx_scip_defs_file": 4096
+      },
+      "nodes": 24432,
+      "edges": 94981,
+      "nodes_by_kind": {
+        "function": 14318,
+        "import": 4175,
+        "enum_member": 1204,
+        "variable": 1056,
+        "file": 975,
+        "struct": 954,
+        "type_alias": 712,
+        "method": 379,
+        "constant": 304,
+        "enum": 254,
+        "class": 101
+      },
+      "edges_by_kind": {
+        "calls": 62250,
+        "contains": 23457,
+        "references": 4415,
+        "imports": 3956,
+        "extends": 734,
+        "instantiates": 169
+      },
+      "unresolved": {
+        "failed": 46374
+      },
+      "unresolved_distinct": 3734,
+      "unresolved_top": {
+        "assert": 2474,
+        "ASSERT_EQ": 1943,
+        "EXPECT_EQ": 1482,
+        "serverLog": 1133,
+        "strcasecmp": 1123,
+        "serverAssert": 947,
+        "strcmp": 805,
+        "strlen": 681,
+        "UNUSED": 636,
+        "memcpy": 603
+      },
+      "integrity": "ok"
+    },
+    "nodeps-3": {
+      "revision": "6a3f40e843f4374a7d165c2a8dd1fb75590f04d1",
+      "tree": {
+        "files": 2611,
+        "bytes": 27728624,
+        "lines": 720399
+      },
+      "indexed": {
+        "files": 451,
+        "bytes": 11577070,
+        "lines": 284209
+      },
+      "languages": {
+        "c": {
+          "files": 336,
+          "bytes": 9802310,
+          "lines": 236415
+        },
+        "cpp": {
+          "files": 62,
+          "bytes": 1434011,
+          "lines": 39211
+        },
+        "yaml": {
+          "files": 33,
+          "bytes": 225101,
+          "lines": 5142
+        },
+        "python": {
+          "files": 10,
+          "bytes": 81551,
+          "lines": 2287
+        },
+        "ruby": {
+          "files": 9,
+          "bytes": 33144,
+          "lines": 1123
+        },
+        "javascript": {
+          "files": 1,
+          "bytes": 953,
+          "lines": 31
+        }
+      },
+      "dirs": {
+        "src": {
+          "files": 345,
+          "bytes": 10613725,
+          "lines": 258904
+        },
+        "tests": {
+          "files": 56,
+          "bytes": 649907,
+          "lines": 17458
+        },
+        ".github": {
+          "files": 28,
+          "bytes": 216647,
+          "lines": 4845
+        },
+        "utils": {
+          "files": 17,
+          "bytes": 88337,
+          "lines": 2705
+        },
+        "docs": {
+          "files": 1,
+          "bytes": 4749,
+          "lines": 183
+        },
+        ".cmake-format.yaml": {
+          "files": 1,
+          "bytes": 2947,
+          "lines": 76
+        },
+        ".config": {
+          "files": 2,
+          "bytes": 419,
+          "lines": 19
+        },
+        "codecov.yml": {
+          "files": 1,
+          "bytes": 339,
+          "lines": 19
+        }
+      },
+      "all_c_cpp": 928,
+      "indexed_c_cpp": 398,
+      "missing_from_git": [],
+      "db_bytes": 53141504,
+      "db_unused_bytes": 0,
+      "db_breakdown": {
+        "edges": 10375168,
+        "idx_edges_identity": 7446528,
+        "unresolved_refs": 5181440,
+        "idx_edges_target_kind": 4124672,
+        "idx_edges_source_kind": 3837952,
+        "nodes": 3657728,
+        "idx_unresolved_from_name": 3432448,
+        "idx_unresolved_from_node": 2805760,
+        "nodes_fts_data": 1871872,
+        "name_segment_vocab": 1617920,
+        "idx_unresolved_file_path": 1429504,
+        "idx_edges_kind": 958464,
+        "idx_unresolved_name": 815104,
+        "sqlite_autoindex_nodes_1": 790528,
+        "idx_unresolved_failed_tail": 757760,
+        "idx_unresolved_status": 749568,
+        "idx_edges_provenance": 614400,
+        "idx_nodes_file_line": 413696,
+        "idx_nodes_qualified_name": 397312,
+        "idx_nodes_name": 376832,
+        "idx_nodes_lower_name": 376832,
+        "idx_nodes_file_path": 376832,
+        "idx_nodes_kind": 229376,
+        "nodes_fts_docsize": 192512,
+        "idx_nodes_language": 139264,
+        "files": 61440,
+        "sqlite_autoindex_files_1": 20480,
+        "sqlite_schema": 12288,
+        "nodes_fts_idx": 12288,
+        "idx_files_modified_at": 12288,
+        "idx_files_language": 12288,
+        "sqlite_stat1": 4096,
+        "sqlite_sequence": 4096,
+        "sqlite_autoindex_project_metadata_1": 4096,
+        "scip_ext_refs": 4096,
+        "scip_defs": 4096,
+        "schema_versions": 4096,
+        "project_metadata": 4096,
+        "nodes_fts_config": 4096,
+        "idx_scip_ext_refs_file": 4096,
+        "idx_scip_defs_file": 4096
+      },
+      "nodes": 14279,
+      "edges": 63798,
+      "nodes_by_kind": {
+        "function": 8930,
+        "import": 2210,
+        "enum_member": 627,
+        "variable": 618,
+        "struct": 608,
+        "file": 418,
+        "type_alias": 312,
+        "method": 244,
+        "enum": 151,
+        "constant": 93,
+        "class": 68
+      },
+      "edges_by_kind": {
+        "calls": 44356,
+        "contains": 13861,
+        "references": 2873,
+        "imports": 2045,
+        "extends": 527,
+        "instantiates": 136
+      },
+      "unresolved": {
+        "failed": 30898
+      },
+      "unresolved_distinct": 2283,
+      "unresolved_top": {
+        "ASSERT_EQ": 1943,
+        "EXPECT_EQ": 1482,
+        "serverLog": 1133,
+        "strcasecmp": 1097,
+        "serverAssert": 947,
+        "UNUSED": 597,
+        "VALKEYMODULE_NOT_USED": 591,
+        "strcmp": 583,
+        "strlen": 557,
+        "printf": 555
+      },
+      "integrity": "ok",
+      "printf_misattributed_to_lua": 0,
+      "file_errors": 0
+    }
+  },
+  "snapshots": {
+    "graph": {
+      "file": "cache-graph/cache/7da3ee440aa070f12871924fe5e1d345126564ce715b27a1896f5f9f326450fd.sqlite",
+      "bytes": 70197248,
+      "sha256": "7da3ee440aa070f12871924fe5e1d345126564ce715b27a1896f5f9f326450fd",
+      "source_files": 0,
+      "integrity": "ok",
+      "fts_matches": 1
+    },
+    "source": {
+      "file": "cache-source/cache/01da7dd83f2e4dafd070305d5a2a8da2aed5d2cc6aac8ec1ce0ba95545606961.sqlite",
+      "bytes": 86102016,
+      "sha256": "01da7dd83f2e4dafd070305d5a2a8da2aed5d2cc6aac8ec1ce0ba95545606961",
+      "source_files": 975,
+      "integrity": "ok",
+      "fts_matches": 1
+    }
+  },
+  "query_ms": {
+    "source": {
+      "search": {
+        "n": 50,
+        "median": 3.65155,
+        "min": 2.5564,
+        "max": 10.0689,
+        "p95": 5.8538
+      },
+      "node": {
+        "n": 50,
+        "median": 2.0453,
+        "min": 1.0665,
+        "max": 7.1717,
+        "p95": 6.0892
+      },
+      "callers": {
+        "n": 50,
+        "median": 4.04535,
+        "min": 2.6626,
+        "max": 13.6025,
+        "p95": 10.0113
+      },
+      "callees": {
+        "n": 50,
+        "median": 4.0519,
+        "min": 2.7081,
+        "max": 11.6807,
+        "p95": 6.5151
+      },
+      "impact": {
+        "n": 50,
+        "median": 4.29925,
+        "min": 3.0714,
+        "max": 20.1287,
+        "p95": 17.0309
+      },
+      "explore": {
+        "n": 50,
+        "median": 177.74185,
+        "min": 139.0419,
+        "max": 276.0393,
+        "p95": 239.9432
+      }
+    },
+    "graph": {
+      "search": {
+        "n": 50,
+        "median": 3.59815,
+        "min": 2.7871,
+        "max": 17.9166,
+        "p95": 7.6628
+      },
+      "node": {
+        "n": 50,
+        "median": 1.6336,
+        "min": 1.0345,
+        "max": 3.5048,
+        "p95": 3.2795
+      },
+      "callers": {
+        "n": 50,
+        "median": 4.4716000000000005,
+        "min": 2.6657,
+        "max": 9.0465,
+        "p95": 7.0272
+      },
+      "callees": {
+        "n": 50,
+        "median": 4.1842,
+        "min": 3.1746,
+        "max": 23.185,
+        "p95": 10.4892
+      },
+      "impact": {
+        "n": 50,
+        "median": 4.6479,
+        "min": 3.2054,
+        "max": 124.2343,
+        "p95": 11.4072
+      },
+      "explore": {
+        "n": 50,
+        "median": 181.8591,
+        "min": 129.186,
+        "max": 311.6751,
+        "p95": 278.705
+      }
+    },
+    "cli": {
+      "search": {
+        "n": 10,
+        "median": 321.16625,
+        "min": 279.2361,
+        "max": 564.116,
+        "p95": null
+      },
+      "node": {
+        "n": 10,
+        "median": 302.87955,
+        "min": 277.1549,
+        "max": 318.1719,
+        "p95": null
+      },
+      "callers": {
+        "n": 10,
+        "median": 285.79904999999997,
+        "min": 275.3526,
+        "max": 513.1169,
+        "p95": null
+      },
+      "callees": {
+        "n": 10,
+        "median": 311.70775000000003,
+        "min": 275.5417,
+        "max": 403.5039,
+        "p95": null
+      },
+      "impact": {
+        "n": 10,
+        "median": 306.2835,
+        "min": 283.7936,
+        "max": 493.2282,
+        "p95": null
+      },
+      "explore": {
+        "n": 10,
+        "median": 550.6161999999999,
+        "min": 474.3859,
+        "max": 733.7183,
+        "p95": null
+      }
+    }
+  },
+  "startup_ms": {
+    "n": 10,
+    "median": 338.34820349999995,
+    "min": 274.804539,
+    "max": 646.1743829999999,
+    "p95": null
+  },
+  "timings": {
+    "full": {
+      "wall_s": {
+        "n": 3,
+        "median": 14.1808,
+        "min": 13.3939,
+        "max": 15.0584,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 1081851904,
+      "median_cpu_s": 31.2134
+    },
+    "nodeps": {
+      "wall_s": {
+        "n": 3,
+        "median": 9.6149,
+        "min": 9.5245,
+        "max": 10.569,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 850784256,
+      "median_cpu_s": 20.5192
+    },
+    "noop": {
+      "wall_s": {
+        "n": 5,
+        "median": 0.4928,
+        "min": 0.4466,
+        "max": 0.9492,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 121454592,
+      "median_cpu_s": 0.5769
+    },
+    "one": {
+      "wall_s": {
+        "n": 5,
+        "median": 1.1966,
+        "min": 1.1591,
+        "max": 1.7318,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 343224320,
+      "median_cpu_s": 1.3967
+    },
+    "restore": {
+      "wall_s": {
+        "n": 5,
+        "median": 1.2399,
+        "min": 1.0862,
+        "max": 1.5777,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 343556096,
+      "median_cpu_s": 1.4399
+    },
+    "publish-graph": {
+      "wall_s": {
+        "n": 1,
+        "median": 1.9468,
+        "min": 1.9468,
+        "max": 1.9468,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 139972608,
+      "median_cpu_s": 1.8296
+    },
+    "connect-graph": {
+      "wall_s": {
+        "n": 1,
+        "median": 0.7168,
+        "min": 0.7168,
+        "max": 0.7168,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 162811904,
+      "median_cpu_s": 0.7899
+    },
+    "hit-graph": {
+      "wall_s": {
+        "n": 1,
+        "median": 0.5404,
+        "min": 0.5404,
+        "max": 0.5404,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 149856256,
+      "median_cpu_s": 0.6469
+    },
+    "publish-source": {
+      "wall_s": {
+        "n": 1,
+        "median": 2.0803,
+        "min": 2.0803,
+        "max": 2.0803,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 148697088,
+      "median_cpu_s": 1.8683
+    },
+    "connect-source": {
+      "wall_s": {
+        "n": 1,
+        "median": 0.8153,
+        "min": 0.8153,
+        "max": 0.8153,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 171601920,
+      "median_cpu_s": 0.95
+    },
+    "hit-source": {
+      "wall_s": {
+        "n": 1,
+        "median": 0.563,
+        "min": 0.563,
+        "max": 0.563,
+        "p95": null
+      },
+      "peak_tree_rss_bytes": 168521728,
+      "median_cpu_s": 0.6395
+    }
+  },
+  "symbols": [
+    "getCommand",
+    "setGenericCommand",
+    "dbAdd",
+    "incrDecrCommand",
+    "rdbSave",
+    "processCommand",
+    "lookupKeyRead",
+    "addReply",
+    "processInputBuffer",
+    "zaddGenericCommand"
+  ],
+  "method": [
+    "Full checkout, default filters, no SCIP. Compare a separate clone with deps/** excluded.",
+    "Wall clock around CLI launch to exit. Process tree RSS is sampled and shared pages may be counted more than once.",
+    "No-op sync and single-file edit to src/t_string.c with function added and linked, then removed. Graph result verified each time.",
+    "MCP stdio direct mode, one client, serial requests, no watcher, S3 emulator stopped. Ten symbols in random order. One warmup pass then five measured passes for each tool and cache combination.",
+    "Fresh CLI processes use the source cache with daemons disabled. No OS page cache reset. P95 by nearest rank.",
+    "S3-compatible loopback using Moto. One operation per mode. No public endpoint or network bandwidth measurement."
+  ]
+}

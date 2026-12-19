@@ -213,7 +213,8 @@ export class CodeGraph {
     db: DatabaseConnection,
     queries: QueryBuilder,
     projectRoot: string,
-    attach?: { store: SpannerStore }
+    attach?: { store: SpannerStore },
+    private readonly sqliteReader = false
   ) {
     this.attachMode = !!attach;
     this.db = db;
@@ -306,7 +307,7 @@ export class CodeGraph {
    * file can't be unlinked there, and st_ino is unreliable).
    */
   reopenIfReplaced(): boolean {
-    if (this.attachMode) return false; // no local file to be replaced
+    if (this.isAttached()) return false; // no local file to be replaced
     if (!this.db.isReplacedOnDisk()) return false;
     const dbPath = this.db.getPath();
     // Open the live file FIRST — if that throws (e.g. mid-recreate), the old
@@ -485,6 +486,12 @@ export class CodeGraph {
     // git origin) resolves its database through the shared registry, using
     // coordinates from env or the machine config — see attach-resolver.ts.
     if (!isInitialized(resolvedRoot)) {
+      if (process.env.SPANNERCG_BACKEND === 'sqlite') {
+        const { cachedCheckout } = await import('./sqlite/catalog');
+        const entry = cachedCheckout(resolvedRoot);
+        if (entry) return CodeGraph.openSqliteReader(entry.file, resolvedRoot);
+        throw new Error(`SQLiteCG not initialized in ${resolvedRoot}. Run sqlitecg index or pull the matching repository.`);
+      }
       const res = await resolveAttachBackend(resolvedRoot);
       if (res.ok) return CodeGraph.openAttachedFromConfig(res.cfg, resolvedRoot);
       if (res.reason === 'no-identity' || res.reason === 'no-coords') {
@@ -509,6 +516,17 @@ export class CodeGraph {
     const queries = new QueryBuilder(db.getDb());
 
     return new CodeGraph(db, queries, resolvedRoot);
+  }
+
+  /** A registered checkout or a downloaded snapshot. Never watch or sync these handles. */
+  static openSqliteReader(file: string, projectRoot: string): CodeGraph {
+    const db = DatabaseConnection.openReader(file);
+    try {
+      return new CodeGraph(db, new QueryBuilder(db.getDb()), projectRoot, undefined, true);
+    } catch (err) {
+      db.close();
+      throw err;
+    }
   }
 
   /**
@@ -631,7 +649,7 @@ export class CodeGraph {
    * Uses a mutex to prevent concurrent indexing operations.
    */
   async indexAll(options: IndexOptions = {}): Promise<IndexResult> {
-    if (this.attachMode) {
+    if (this.isAttached()) {
       return {
         success: false, filesIndexed: 0, filesSkipped: 0, filesErrored: 0,
         nodesCreated: 0, edgesCreated: 0, durationMs: 0,
@@ -958,6 +976,7 @@ export class CodeGraph {
    * Uses a mutex to prevent concurrent indexing operations.
    */
   async indexFiles(filePaths: string[]): Promise<IndexResult> {
+    if (this.isAttached()) throw new Error('This index is read-only.');
     return this.indexMutex.withLock(async () => {
       try {
         this.fileLock.acquire();
@@ -978,7 +997,7 @@ export class CodeGraph {
    * Uses a mutex to prevent concurrent indexing operations.
    */
   async sync(options: IndexOptions = {}): Promise<SyncResult> {
-    if (this.attachMode) {
+    if (this.isAttached()) {
       throw new Error('This project is ATTACHED to the remote codebase knowledge (read-only). Indexing runs from a writer clone (one with a .spannercg/ directory); this clone only serves reads.');
     }
     return this.indexMutex.withLock(async () => {
@@ -1390,7 +1409,7 @@ export class CodeGraph {
    * @returns true if watching started successfully
    */
   watch(options: WatchOptions = {}): boolean {
-    if (this.attachMode) return false; // nothing local to watch or sync
+    if (this.isAttached()) return false; // nothing local to watch or sync
     if (this.watcher?.isActive()) return true;
 
     this.watcher = new FileWatcher(
@@ -1477,6 +1496,7 @@ export class CodeGraph {
    * Get files that have changed since last index
    */
   getChangedFiles(): { added: string[]; modified: string[]; removed: string[] } {
+    if (this.isAttached()) return { added: [], modified: [], removed: [] };
     return this.orchestrator.getChangedFiles();
   }
 
@@ -1831,7 +1851,7 @@ export class CodeGraph {
    * holds the index lock — that process's own sync heals it).
    */
   async healSegmentVocabIfEmpty(): Promise<boolean> {
-    if (this.attachMode) return true; // the writer's push populates the vocab
+    if (this.isAttached()) return true; // the writer's push populates the vocab
     const empty = (() => {
       try { return this.queries.isNameSegmentVocabEmpty(); } catch { return false; }
     })();
@@ -2046,6 +2066,10 @@ export class CodeGraph {
    * SourceProvider then reads local disk or reports as-built-unavailable.
    */
   async getStoredFileContents(paths: string[]): Promise<Map<string, string>> {
+    if (this.sqliteReader) {
+      const { storedContents } = await import('./sqlite/catalog');
+      return storedContents(this.db.getDb(), paths);
+    }
     const s = this.store as unknown as { getFileContents?: (p: readonly string[]) => Promise<Map<string, string>> };
     if (typeof s.getFileContents !== 'function') return new Map();
     try {
@@ -2326,7 +2350,7 @@ export class CodeGraph {
    * no local graph to push.
    */
   async pushToSpanner(opts?: { noScip?: boolean; storeSource?: boolean }): Promise<PushResult> {
-    if (this.attachMode) {
+    if (this.isAttached()) {
       throw new Error('This clone is attached (read-only) — push runs from a writer clone.');
     }
     const target = await resolveWriterTarget(this.projectRoot);
@@ -2593,9 +2617,9 @@ export class CodeGraph {
     return resolveWriterTargetSync(this.projectRoot) !== null;
   }
 
-  /** Whether this instance serves reads from a shared Spanner database. */
+  /** Whether this handle is a read-only SQLite or Spanner attachment. */
   isAttached(): boolean {
-    return this.attachMode;
+    return this.attachMode || this.sqliteReader;
   }
 
   /**
@@ -2621,6 +2645,7 @@ export class CodeGraph {
    * Optimize the database (vacuum and analyze)
    */
   optimize(): void {
+    if (this.isAttached()) throw new Error('This index is read-only.');
     this.db.optimize();
   }
 
@@ -2628,6 +2653,7 @@ export class CodeGraph {
    * Clear all data from the graph
    */
   clear(): void {
+    if (this.isAttached()) throw new Error('This index is read-only.');
     this.runCarriedScip = false;
     this.queries.clear();
     this.dropScipCorpusMemo();
@@ -2648,7 +2674,7 @@ export class CodeGraph {
    * WARNING: This permanently deletes all SpannerCG data for the project.
    */
   uninitialize(): void {
-    if (this.attachMode) {
+    if (this.isAttached()) {
       // Attached clones own nothing locally, and the SHARED database must
       // never be dropped as a side effect of a local uninit.
       this.close();

@@ -38,8 +38,10 @@ import * as https from 'https';
 import { spawnSync } from 'child_process';
 import { ansiColorsEnabled } from '../ui/color';
 
-export const REPO = 'cloudspannerecosystem/spannercg';
-export const NPM_PACKAGE = '@google-cloud/spannercg';
+const sqlite = process.env.SPANNERCG_BACKEND === 'sqlite';
+const executable = sqlite ? 'sqlitecg' : 'spannercg';
+export const REPO = sqlite ? 's1liconcow/sqlitecg' : 'cloudspannerecosystem/spannercg';
+export const NPM_PACKAGE = sqlite ? '@s1liconcow/sqlitecg' : '@google-cloud/spannercg';
 const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/main`;
 export const INSTALL_SH_URL = `${RAW_BASE}/install.sh`;
 
@@ -344,7 +346,7 @@ export async function runUpgrade(opts: UpgradeOptions, deps: UpgradeDeps): Promi
   }
 
   const currentDisplay = normalizeVersion(currentVersion);
-  deps.log(`${c.bold('SpannerCG')}  current ${c.cyan(currentDisplay)}  ${opts.version ? 'target' : 'latest'} ${c.cyan(latest)}`);
+  deps.log(`${c.bold(sqlite ? 'SQLiteCG' : 'SpannerCG')}  current ${c.cyan(currentDisplay)}  ${opts.version ? 'target' : 'latest'} ${c.cyan(latest)}`);
 
   const updateAvailable = isUpdateAvailable(currentVersion, latest);
 
@@ -370,6 +372,10 @@ export async function runUpgrade(opts: UpgradeOptions, deps: UpgradeDeps): Promi
   let code: number;
   switch (method.kind) {
     case 'bundle':
+      if (sqlite) {
+        deps.error('Install SQLiteCG from the npm package or a source checkout.');
+        return 1;
+      }
       code = await (method.os === 'windows'
         ? upgradeWindowsBundle(method, latest, deps)
         : upgradeUnixBundle(method, opts.version ? latest : undefined, deps));
@@ -439,12 +445,12 @@ type VersionProbe = 'match' | 'mismatch' | 'inconclusive';
  * every future one — keeps serving the old version. Exported for unit tests.
  */
 export function verifyResolvedVersion(latest: string, deps: UpgradeDeps): VersionProbe {
-  if (!deps.hasCommand('spannercg')) return 'inconclusive';
+  if (!deps.hasCommand(executable)) return 'inconclusive';
   // Windows installs expose spannercg through a .cmd launcher; Node can't
   // spawn .cmd files without a shell, so route through cmd.exe there.
   const probe = deps.platform === 'win32'
-    ? deps.capture('cmd.exe', ['/d', '/s', '/c', 'spannercg --version'])
-    : deps.capture('spannercg', ['--version']);
+    ? deps.capture('cmd.exe', ['/d', '/s', '/c', executable + ' --version'])
+    : deps.capture(executable, ['--version']);
   if (!probe || probe.code !== 0) return 'inconclusive';
   // `spannercg --version` prints the bare version; take the last non-empty
   // line so a stray runtime warning above it can't spoil the parse.
@@ -500,14 +506,14 @@ function reportResolvedVersion(latest: string, deps: UpgradeDeps): VersionProbe 
  */
 function selfHealInstalledSurfaces(deps: UpgradeDeps): void {
   if (process.env.SPANNERCG_NO_INSTALL_REFRESH === '1') return;
-  if (!deps.hasCommand('spannercg')) return;
+  if (!deps.hasCommand(executable)) return;
   deps.log(c.dim('Refreshing agent instruction sections and config written by previous versions…'));
   // Windows installs expose spannercg through a .cmd launcher. Node cannot
   // spawn .cmd files directly without a shell, so route the constant command
   // through cmd.exe there (the same launcher a terminal would resolve).
   const code = deps.platform === 'win32'
-    ? deps.run('cmd.exe', ['/d', '/s', '/c', 'spannercg install --refresh'])
-    : deps.run('spannercg', ['install', '--refresh']);
+    ? deps.run('cmd.exe', ['/d', '/s', '/c', executable + ' install --refresh'])
+    : deps.run(executable, ['install', '--refresh']);
   if (code !== 0) {
     deps.warn('Could not refresh the installed agent surfaces — run `spannercg install --refresh` manually.');
   }

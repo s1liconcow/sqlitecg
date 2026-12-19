@@ -18,7 +18,7 @@
  * ones a user actually asks. Brand is SpannerCG throughout.
  */
 
-import { formatSpannerBackendLabel, isOmniConfig } from '../db/connection-profile';
+import { formatSpannerBackendLabel } from '../db/connection-profile';
 import { bytesLabel, countLabel } from './metrics';
 import type { PortalData, RepoStatus, RepoSummary } from './types';
 
@@ -406,7 +406,7 @@ export function renderPortal(data: PortalData, opts: { live?: boolean; search?: 
   const cards = sortedRepos.length
     ? `<div class="cards">${sortedRepos.map(repoCard).join('\n')}</div>`
     : `<div class="empty">No repositories indexed on this instance yet.<br>`
-      + `Run <span class="mono">spannercg index</span> from a project to onboard it.</div>`;
+      + `Run <span class="mono">${inst.backend === 'sqlite' ? 'sqlitecg' : 'spannercg'} index</span> from a project to onboard it.</div>`;
 
   const edition = inst.edition ? ` · ${esc(inst.edition)}` : '';
   const pu = inst.processingUnits != null ? ` · ${inst.processingUnits} PU` : '';
@@ -933,8 +933,8 @@ export function renderPortal(data: PortalData, opts: { live?: boolean; search?: 
   })();
 </script>` : '';
 
-  const isOmni = isOmniConfig(inst);
-  const instDisplay = isOmni ? formatSpannerBackendLabel(inst) : inst.instance;
+  const isOmni = inst.backend === 'omni';
+  const instDisplay = isOmni ? formatSpannerBackendLabel({ ...inst, backend: 'omni' }) : inst.instance;
   const instHeaderHtml = isOmni
     ? `<span class="mono">${esc(instDisplay)}</span> <span class="muted mono">/ ${esc(inst.registryDatabase)}</span>${edition}${pu}`
     : `${esc(inst.project ?? '—')} <span class="mono">/ ${esc(inst.instance)}</span>
@@ -945,13 +945,13 @@ export function renderPortal(data: PortalData, opts: { live?: boolean; search?: 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SpannerCG — ${esc(instDisplay)}</title>
+<title>${inst.backend === 'sqlite' ? 'SQLiteCG' : 'SpannerCG'} — ${esc(instDisplay)}</title>
 <style>${STYLE}</style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
-    <div class="brand">Spanner<b>CG</b></div>
+    <div class="brand">${inst.backend === 'sqlite' ? 'SQLite' : 'Spanner'}<b>CG</b></div>
     <div class="tagline">remote codebase knowledge${opts.live ? ' · live' : ''}</div>
     <div class="gen">snapshot ${esc(genIso)} UTC</div>
   </header>
@@ -973,7 +973,7 @@ export function renderPortal(data: PortalData, opts: { live?: boolean; search?: 
 
   ${cards}
 
-  <footer>SpannerCG · one shared knowledge graph of your code, served from Cloud Spanner.</footer>
+  <footer>${inst.backend === 'sqlite' ? 'SQLiteCG · local checkouts and cached snapshots' : 'SpannerCG · one shared knowledge graph of your code, served from Cloud Spanner.'}</footer>
 </div>
 ${liveJs}
 </body>

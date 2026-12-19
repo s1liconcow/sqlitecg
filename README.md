@@ -1,3 +1,217 @@
+# SQLiteCG
+
+[SQLiteCG](https://github.com/s1liconcow/sqlitecg) is a fork of
+[SpannerCG](https://github.com/cloudspannerecosystem/spannercg). It indexes a
+codebase into SQLite and serves queries locally through the CLI, a localhost
+dashboard, or an MCP server. A team can build each graph once, publish it to
+a private S3 bucket, and let engineers download it for offline use.
+
+In the [Valkey benchmark](docs/benchmarks/valkey), SQLiteCG indexed 1,020
+files in 14.18 seconds (median of three builds on 0.1.19). With gzip in
+0.1.20, the 66.9 MiB graph downloaded as 15.5 MiB. The benchmark includes
+the [full report](docs/benchmarks/valkey/Valkey-report-0.1.20.html) and
+[transfer measurements](docs/benchmarks/valkey/compressed-transfers.json).
+
+## Install from this checkout
+
+Use Node 24. Node provides SQLite, full-text search and WAL support.
+
+```sh
+npm ci
+npm run build
+npm install --global .
+sqlitecg version
+```
+
+You can also use `./dist/bin/sqlitecg.js` directly. To distribute the CLI
+without a registry, run `npm pack` after the build and install the generated
+tarball with `npm install --global /path/to/archive.tgz` on each machine.
+Use the same build for publishers and readers.
+
+## Work in a checkout
+
+```sh
+cd /path/to/project
+sqlitecg census
+sqlitecg index --repo-id team/project
+sqlitecg status
+sqlitecg query parseToken
+sqlitecg explore "How does parseToken handle a malformed token?"
+sqlitecg node parseToken
+sqlitecg callers parseToken
+sqlitecg callees parseToken
+sqlitecg impact parseToken --depth 3
+sqlitecg affected src/parser.ts
+sqlitecg files
+sqlitecg sync
+```
+
+`index` builds or replaces `.spannercg/spannercg.db`. Use `sync` after edits for
+incremental updates. The fork retains upstream language support, project
+settings and exclusions in `spannercg.json`. Pass one or more compiler-produced
+artifacts to `index` or `sync` for verified references, for example
+`sqlitecg index --scip scip-java.scip --scip scip-python.scip`.
+See the [SCIP build recipes](docs/examples/scip-build-recipes).
+
+The local catalog tracks builds, sync attempts and downloaded graphs. Set
+`--repo-id` to a stable name for publication. SQLiteCG otherwise uses
+`SQLITECG_REPO_ID`, a previous registration, the project's `repoId`, the Git
+origin slug, or the directory name, in that order. Give separate local
+checkouts distinct IDs. An unindexed clone can use a downloaded snapshot
+automatically when its Git identity matches, or when its `spannercg.json`
+contains the same ID, for example `{"repoId":"team/project"}`.
+
+## Publish to S3
+
+Use an existing, private bucket in the configured AWS region. S3 is optional.
+The AWS SDK uses its normal credential chain, including profiles and IAM roles.
+`setup` records the S3 location on the machine. It does not provision resources
+or save credentials. You can also pass `--s3 s3://bucket/prefix` to an individual
+operation or set `SQLITECG_S3`. For a compatible service, set
+`AWS_ENDPOINT_URL_S3` to its endpoint URL.
+
+Starting with SQLiteCG 0.1.20, publishers gzip snapshots by default. Upgrade
+readers before enabling compressed uploads. New readers can also pull the
+original uncompressed format. Add `--no-compress` to `publish`, `index --publish`,
+`sync --publish` or a stateless writer to support older readers during rollout.
+The publisher needs temporary disk space for both the snapshot and its gzip copy.
+
+```sh
+export AWS_REGION=us-east-1
+sqlitecg setup s3://my-private-bucket/code-indexes
+sqlitecg publish --repo-id team/project
+# On later changes, update and publish together
+sqlitecg sync --publish
+```
+
+**Full source is opt-in on each publication.** Use `sqlitecg publish --store-source`
+or `sqlitecg index --publish --store-source` to enable source snippets and the
+file viewer without a checkout. SQLiteCG verifies indexed file hashes before
+including source. It omits raw YAML and properties files, which can contain
+secrets. Check exclusions and review the source you share. Graph-only snapshots still contain sensitive metadata such as
+paths, identifiers, signatures and documentation. Treat all snapshots as
+private code. Grant write access only to trusted publishers.
+
+For a fresh CI checkout, set `SQLITECG_S3` and run one of these commands.
+The first builds a graph in disposable storage. Subsequent jobs can fetch the
+previous snapshot, sync changes, and publish a replacement.
+
+```sh
+export SQLITECG_S3=s3://my-private-bucket/code-indexes
+sqlitecg index --no-local-state --repo-id team/project
+# In a later job
+sqlitecg sync --no-local-state --repo-id team/project
+```
+
+Supply fresh `--scip` inputs when updating compiler coverage. Replacing a
+SCIP graph with a heuristic-only graph requires `--no-scip-guard`. Stateless
+sync rejects a conflicting publication. Retry from the latest snapshot.
+
+## Cache indexes and work offline
+
+On an engineer's machine, configure the AWS region and a read-only identity.
+Download one graph or use `--all` for a whole prefix.
+
+```sh
+export AWS_REGION=us-east-1
+sqlitecg connect s3://my-private-bucket/code-indexes --repo team/project
+sqlitecg repos --remote
+sqlitecg pull --all
+```
+
+After download, these commands work without network access, AWS credentials
+or a clone of the repository.
+
+```sh
+sqlitecg repos
+sqlitecg query parseToken --repo team/project
+sqlitecg explore "token validation" --repo team/project
+sqlitecg status --repo team/project --json
+sqlitecg status --html graph-report.html
+sqlitecg status --dashboard --port 7317
+```
+
+Use `--repo` with any code query. A unique name suffix is accepted.
+The dashboard at [localhost:7317](http://localhost:7317) includes catalog
+status, search, symbol relationships, and file viewing when source is available.
+Run `sqlitecg pull team/project` when online to refresh. Queries never poll S3.
+Downloads decompress directly into a temporary SQLite file. Subsequent
+queries use the local SQLite database without decompression. An unchanged
+graph reuses the verified file even if the compression setting changes.
+A failed download leaves the previous graph selected.
+
+- `SQLITECG_HOME` overrides the private directory holding `catalog.db`, cached
+  snapshots and daemon state. The usual Linux default is
+  `~/.local/share/sqlitecg`. Set this variable explicitly for a persistent
+  cache in a container with a read-only home.
+- `sqlitecg drop-repo team/project --yes` removes a local registration.
+  `sqlitecg uninit` deletes the current checkout's index.
+  `sqlitecg drop-repo team/project --remote --yes` removes only the S3 manifest.
+  Cached copies and old S3 objects remain until separately cleaned up.
+- Under the prefix, `repos/<base64url-id>.json` points to
+  `objects/<gzip-sha256>.sqlite.gz` in format 2 or
+  `objects/<sqlite-sha256>.sqlite` in format 1. A publisher takes a consistent
+  SQLite snapshot, uploads it, then conditionally updates the manifest.
+  Readers check the size and SHA-256 of both the transferred object and the
+  decoded database, plus schema, SQLite integrity and graph readiness.
+  The digest detects corruption. Trust in the manifest comes from bucket access controls.
+- Readers need `s3:GetObject` for the two paths. Discovery and `--all` also need
+  `s3:ListBucket` for the manifest prefix. Publishers need read access,
+  `s3:ListBucket` to distinguish missing manifests, `s3:PutObject` and
+  `s3:AbortMultipartUpload`. Reserve `s3:DeleteObject` on manifests for administrators.
+  Use separate buckets or prefixes for groups with different access rights.
+
+## Harnesses and MCP
+
+Use the [native plugin](plugin/README.md) or the CLI installer. The plugin
+launches `sqlitecg serve --mcp` on PATH. The installer writes absolute paths
+and supports `claude`, `codex`, `cursor`, `opencode`, `hermes`, `gemini`,
+`antigravity` and `kiro`.
+
+```sh
+sqlitecg install --print-config codex
+sqlitecg install --target codex,claude --location global
+```
+
+Restart the harness with access to the same local catalog. It needs no AWS
+credentials. The MCP server retains the `spannercg` key and tool names for
+compatibility. Use `spannercg_list_repos` and pass a `repo` ID to any of
+`spannercg_explore`, `spannercg_search`, `spannercg_node`, `spannercg_callers`,
+`spannercg_callees`, `spannercg_impact`, `spannercg_files` or `spannercg_status`.
+You can also pass `projectPath`. MCP watches a locally indexed default checkout
+for edits unless started with `--no-watch`. Downloaded graphs are read-only.
+
+Keep one MCP connection open for repeated tool calls. The harness plugins
+already do this. Clients launched in a recognized checkout can share the
+background server, which normally exits five minutes after the last client
+disconnects. Outside a checkout, a stdio session keeps its server alive
+until the client disconnects. Run `sqlitecg daemon` to manage background
+servers. Use `sqlitecg uninstall`
+to remove generated harness configuration before uninstalling the CLI.
+
+## Development
+
+```sh
+npm run build
+npm run sync:plugin-version -- --check
+npm test -- __tests__/sqlitecg.test.ts __tests__/sqlitecg-distribution.test.ts
+npm test
+```
+
+The distribution test uses the AWS SDK against a loopback fixture, then shuts
+it down and exercises offline queries and the plugin. No AWS account is needed.
+
+SQLiteCG is licensed under the [MIT License](LICENSE). It derives from
+SpannerCG and [CodeGraph](https://github.com/colbymchenry/codegraph).
+
+<details>
+<summary>Original SpannerCG guide for the separate legacy backend</summary>
+
+The following upstream instructions describe Google's Spanner service and CLI.
+This fork retains the legacy `spannercg` entry point for compatibility. It
+requires the optional `@google-cloud/spanner` peer dependency, included in
+development installs. Use `sqlitecg` for the SQLite and S3 workflow above.
+
 # SpannerCG
 
 **One shared code graph for your whole team, served from Google Cloud Spanner.** The platform team indexes each repo once and publishes its graph to a shared Spanner instance. Every engineer's AI agent then reads that same graph: no local indexing, no per-repo setup. Ask how something works and get the exact source, the call paths, and the blast radius in one call, for repos you cloned and repos you never did. Local deployment on a single machine is also supported via [Spanner Omni](#run-locally-with-spanner-omni-instead-of-cloud-spanner).
@@ -437,3 +651,5 @@ SpannerCG is based on and derived from [CodeGraph](https://github.com/colbymchen
 Eligibility for the [Google Open Source Software Vulnerability Rewards Program](https://bughunters.google.com/open-source-security) is determined by the [Google Open Source Software Vulnerability Reward Program Rules](https://bughunters.google.com/about/rules/open-source/google-open-source-software-vulnerability-reward-program-rules).
 
 Use of Google Cloud Spanner is subject to the [Google Cloud Terms of Service](https://cloud.google.com/terms/).
+
+</details>

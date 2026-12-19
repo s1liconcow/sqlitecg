@@ -28,6 +28,7 @@
  */
 import * as fs from 'fs';
 import * as os from 'os';
+import { sqliteHome } from '../sqlite/home';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { getDaemonPidPath, getDaemonSocketCandidates, decodeLockInfo } from './daemon-paths';
@@ -47,7 +48,7 @@ export interface DaemonRecord {
  * `SPANNERCG_DIR` env var only renames the per-project index dir, not this.)
  */
 export function getRegistryDir(): string {
-  return path.join(os.homedir(), '.spannercg', 'daemons');
+  return path.join(process.env.SPANNERCG_BACKEND === 'sqlite' ? sqliteHome() : path.join(os.homedir(), '.spannercg'), 'daemons');
 }
 
 function recordPath(root: string): string {

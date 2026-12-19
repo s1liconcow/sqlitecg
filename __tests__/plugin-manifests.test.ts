@@ -51,7 +51,7 @@ function parseSkillFrontmatter(raw: string): Record<string, string> {
 describe('agent plugin manifests and assets (plugin/)', () => {
   const pkg = readJson('package.json');
   const expectedVersion: string = pkg.version;
-  const expectedPkgRef = `${pkg.name}@${expectedVersion}`;
+
 
   it('keeps all plugin manifest versions synchronized with package.json', () => {
     const manifests = [
@@ -63,14 +63,14 @@ describe('agent plugin manifests and assets (plugin/)', () => {
     ];
     for (const rel of manifests) {
       const data = readJson(rel);
-      expect(data.name, `${rel}: name`).toBe('spannercg');
+      expect(data.name, `${rel}: name`).toBe('sqlitecg');
       expect(data.version, `${rel}: version must match package.json`).toBe(expectedVersion);
       expect(typeof data.description, `${rel}: description`).toBe('string');
       expect(data.description.length, `${rel}: description length`).toBeGreaterThan(20);
     }
   });
 
-  it('pins npx launches to the exact package.json version across all MCP configs', () => {
+  it('runs the installed SQLiteCG binary offline across all MCP configs', () => {
     const mcpSpecs: Array<{ file: string; getServer: (d: Record<string, any>) => any; expectType?: string }> = [
       { file: 'plugin/mcp.json', getServer: (d) => d.mcpServers?.spannercg, expectType: 'stdio' },
       { file: 'plugin/mcp_config.json', getServer: (d) => d.mcpServers?.spannercg },
@@ -82,8 +82,8 @@ describe('agent plugin manifests and assets (plugin/)', () => {
     for (const { file, getServer, expectType } of mcpSpecs) {
       const server = getServer(readJson(file));
       expect(server, `${file}: missing mcpServers.spannercg`).toBeDefined();
-      expect(server.command, `${file}: command`).toBe('npx');
-      expect(server.args, `${file}: args`).toEqual(['-y', expectedPkgRef, 'serve', '--mcp']);
+      expect(server.command, `${file}: command`).toBe('sqlitecg');
+      expect(server.args, `${file}: args`).toEqual(['serve', '--mcp']);
       if (expectType) {
         expect(server.type, `${file}: type`).toBe(expectType);
       }
@@ -175,17 +175,17 @@ describe('agent plugin manifests and assets (plugin/)', () => {
 
   it('provides valid self-hosted Claude and Codex marketplace catalogs pointing to ./plugin', () => {
     const claudeMp = readJson('.claude-plugin/marketplace.json');
-    expect(claudeMp.name).toBe('spannercg');
+    expect(claudeMp.name).toBe('sqlitecg');
     expect(claudeMp.plugins).toHaveLength(1);
-    expect(claudeMp.plugins[0].name).toBe('spannercg');
+    expect(claudeMp.plugins[0].name).toBe('sqlitecg');
     expect(claudeMp.plugins[0].source).toBe('./plugin');
     // Avoid duplicate version warning when plugin/.claude-plugin/plugin.json declares version
     expect(claudeMp.plugins[0].version).toBeUndefined();
 
     const codexMp = readJson('.agents/plugins/marketplace.json');
-    expect(codexMp.name).toBe('spannercg');
+    expect(codexMp.name).toBe('sqlitecg');
     expect(codexMp.plugins).toHaveLength(1);
-    expect(codexMp.plugins[0].name).toBe('spannercg');
+    expect(codexMp.plugins[0].name).toBe('sqlitecg');
     expect(codexMp.plugins[0].source).toEqual({ source: 'local', path: './plugin' });
     expect(codexMp.plugins[0].policy).toEqual({
       installation: 'AVAILABLE',
@@ -210,8 +210,8 @@ describe('agent plugin manifests and assets (plugin/)', () => {
       expect(fm.description.length).toBeLessThanOrEqual(1024);
     }
 
-    // Setup skill references the pinned package version
-    expect(readText('plugin/skills/spannercg-setup/SKILL.md')).toContain(expectedPkgRef);
+    // Setup skill describes local cache refresh
+    expect(readText('plugin/skills/spannercg-setup/SKILL.md')).toContain('sqlitecg pull');
 
     // Always-on Antigravity rule & Gemini context file stay conditional and concise
     for (const ctxFile of ['plugin/rules/AGENTS.md', 'plugin/SPANNERCG.md']) {
@@ -224,7 +224,7 @@ describe('agent plugin manifests and assets (plugin/)', () => {
     // Pre-install README >= 40 words (Anthropic directory requirement)
     const readmeWords = readText('plugin/README.md').trim().split(/\s+/).length;
     expect(readmeWords).toBeGreaterThanOrEqual(40);
-    expect(readText('plugin/README.md')).toContain(expectedPkgRef);
+    expect(readText('plugin/README.md')).toContain('sqlitecg pull');
 
     // plugin/LICENSE matches root LICENSE verbatim
     expect(readText('plugin/LICENSE')).toBe(readText('LICENSE'));

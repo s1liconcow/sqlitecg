@@ -129,6 +129,21 @@ export class DatabaseConnection {
     return new DatabaseConnection(db, dbPath, backend);
   }
 
+  /** Open a catalog entry without migrations, checkpoints, or index repairs. */
+  static openReader(dbPath: string): DatabaseConnection {
+    const { db, backend } = createDatabase(dbPath, { readOnly: true });
+    try {
+      db.exec('PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF');
+      if (getCurrentVersion(db) !== CURRENT_SCHEMA_VERSION) {
+        throw new Error('Incompatible SQLite schema. Rebuild the index with sqlitecg index.');
+      }
+      return new DatabaseConnection(db, dbPath, backend);
+    } catch (err) {
+      db.close();
+      throw err;
+    }
+  }
+
   /**
    * Open an existing database
    */

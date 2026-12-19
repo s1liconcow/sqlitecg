@@ -17,7 +17,7 @@
  * portal collector's injectable fixtures.
  */
 
-import { formatSpannerBackendLabel, isOmniConfig } from '../db/connection-profile';
+import { formatSpannerBackendLabel } from '../db/connection-profile';
 import type { PortalData, RepoSummary } from './types';
 
 const fmt = (n: number | null | undefined): string =>
@@ -73,11 +73,12 @@ export function renderInstanceStatus(
   } = {}
 ): string {
   const { instance, repos } = data;
-  const isOmni = isOmniConfig(instance);
-  const instLabel = isOmni ? formatSpannerBackendLabel(instance) : instance.instance;
+  const cli = instance.backend === 'sqlite' ? 'sqlitecg' : 'spannercg';
+  const isOmni = instance.backend === 'omni';
+  const instLabel = isOmni ? formatSpannerBackendLabel({ ...instance, backend: 'omni' }) : instance.instance;
   const lines: string[] = [];
   lines.push('');
-  lines.push('SpannerCG Status — shared instance');
+  lines.push(instance.backend === 'sqlite' ? 'SQLiteCG Status — local catalog' : 'SpannerCG Status — shared instance');
   lines.push('');
   lines.push(
     isOmni
@@ -98,7 +99,7 @@ export function renderInstanceStatus(
 
   if (repos.length === 0) {
     lines.push('No repos are indexed on this instance yet.');
-    lines.push('Onboard one from its checkout:  spannercg index');
+    lines.push(`Onboard one from its checkout:  ${cli} index`);
   } else {
     const sorted = [...repos].sort((a, b) => b.scale.nodes - a.scale.nodes);
     const widths = OVERVIEW_COLUMNS.map((c) =>
@@ -117,9 +118,9 @@ export function renderInstanceStatus(
     // the caller knows one so every line is copy-pastable.
     const name = opts.exampleRepo ?? sorted[0]?.identity.repoId ?? '<name>';
     const explore: Array<[string, string]> = [
-      [`spannercg status --repo ${name}`, 'one repo in detail'],
-      ['spannercg status --dashboard', 'interactive portal — code search & call-graph exploration (--html <file> writes a shareable page)'],
-      [`spannercg explore "<symbols>" --repo ${name}`, 'ask about the code from the terminal'],
+      [`${cli} status --repo ${name}`, 'one repo in detail'],
+      [`${cli} status --dashboard`, 'interactive portal — code search & call-graph exploration (--html <file> writes a shareable page)'],
+      [`${cli} explore "<symbols>" --repo ${name}`, 'ask about the code from the terminal'],
     ];
     const cmdWidth = Math.max(...explore.map(([c]) => c.length));
     lines.push('');
@@ -166,7 +167,7 @@ export function renderRepoDetail(repo: RepoSummary, data: PortalData): string {
   const { identity, freshness, scale, quality, jobs, status } = repo;
   const lines: string[] = [];
   lines.push('');
-  lines.push(`SpannerCG Status — ${identity.repoId}`);
+  lines.push(`${data.instance.backend === 'sqlite' ? 'SQLiteCG' : 'SpannerCG'} Status — ${identity.repoId}`);
   lines.push('');
   lines.push(`Status:            ${status}`);
   lines.push(`Built:             ${freshness.ageLabel ?? '—'}${freshness.headShaShort ? `   (commit ${freshness.headShaShort})` : ''}`);
@@ -178,13 +179,13 @@ export function renderRepoDetail(repo: RepoSummary, data: PortalData): string {
   // Where this repo's knowledge physically lives — the full Spanner address
   // (maintainer requirement: project + instance + database together, so the
   // repo card is self-sufficient for gcloud/console lookups).
-  const isOmni = isOmniConfig(data.instance);
-  const instLabel = isOmni ? formatSpannerBackendLabel(data.instance) : data.instance.instance;
+  const isOmni = data.instance.backend === 'omni';
+  const instLabel = isOmni ? formatSpannerBackendLabel({ ...data.instance, backend: 'omni' }) : data.instance.instance;
   lines.push('Location:');
   if (!isOmni && data.instance.project && data.instance.project !== '—') {
     lines.push(`  GCP project:      ${data.instance.project}`);
   }
-  lines.push(`  Spanner instance: ${instLabel}`);
+  lines.push(data.instance.backend === 'sqlite' ? '  Storage: SQLite' : `  Spanner instance: ${instLabel}`);
   lines.push(`  Graph database:   ${identity.graphDatabase}`);
   lines.push('');
   lines.push('Scale:');

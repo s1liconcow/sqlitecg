@@ -247,6 +247,10 @@ export function findNearestCodeGraphRoot(startPath: string): string | null {
  */
 export function isSpannerAttachRoot(dir: string): boolean {
   try {
+    if (process.env.SPANNERCG_BACKEND === 'sqlite') {
+      if (!fs.existsSync(path.join(dir, 'spannercg.json')) && !fs.existsSync(path.join(dir, '.git'))) return false;
+      return !!(require('./sqlite/catalog') as typeof import('./sqlite/catalog')).cachedCheckout(dir);
+    }
     return hasAttachIdentity(dir);
   } catch {
     return false;
@@ -302,7 +306,10 @@ export function findIndexedSubprojectRoots(
       if (!e.isDirectory()) continue;
       if (e.name.startsWith('.') || SUBPROJECT_SCAN_SKIP.has(e.name)) continue;
       const child = path.join(dir, e.name);
-      if (isInitialized(child)) { out.push(child); continue; } // don't descend into an indexed project
+      if (isInitialized(child) || (process.env.SPANNERCG_BACKEND === 'sqlite' && isSpannerAttachRoot(child))) {
+        out.push(child);
+        continue;
+      } // don't descend into an indexed project
       walk(child, depth + 1);
     }
   };
@@ -624,7 +631,9 @@ export function planFrontload(cwd: string, prompt: string): FrontloadPlan {
   //    single-project case without a down-scan.
   let dir = path.resolve(cwd);
   for (let i = 0; i < 6; i++) {
-    if (isInitialized(dir)) return { exploreRoot: dir, nudgeProjects: [], viaSubScan: false };
+    if (isInitialized(dir) || (process.env.SPANNERCG_BACKEND === 'sqlite' && isSpannerAttachRoot(dir))) {
+      return { exploreRoot: dir, nudgeProjects: [], viaSubScan: false };
+    }
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;

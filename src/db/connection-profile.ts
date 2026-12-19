@@ -219,6 +219,8 @@ export function parseOmniEndpoint(raw: string): ParsedOmniEndpoint {
 export function resolveConnectionProfile(
   env: NodeJS.ProcessEnv = process.env
 ): ResolvedConnectionProfile | null {
+  // Local runs must ignore both machine defaults and CI writer pins.
+  if (env.SPANNERCG_BACKEND === 'sqlite') return null;
   for (const key of REMOVED_REGISTRY_ENV_VARS) {
     const val = env[key]?.trim();
     if (val) {

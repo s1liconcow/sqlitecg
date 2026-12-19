@@ -310,9 +310,17 @@ function isLegacyCodegraphHookCommand(command: unknown): boolean {
  * "command not found", exit 127 (#1466). Write the extension there; the
  * `.cmd` spelling also resolves fine under cmd.exe and PowerShell.
  */
-const PROMPT_HOOK_COMMAND = process.platform === 'win32'
-  ? 'spannercg.cmd prompt-hook'
-  : 'spannercg prompt-hook';
+function promptHookCommand(): string {
+  if (process.env.SPANNERCG_BACKEND !== 'sqlite') {
+    return process.platform === 'win32' ? 'spannercg.cmd prompt-hook' : 'spannercg prompt-hook';
+  }
+  // Desktop clients may have no npm bin directory on PATH. Claude uses
+  // a shell for hooks, so quote both of the same paths as the MCP entry.
+  const { command, args } = getMcpServerConfig();
+  const quote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
+  return [quote(command), quote(args[0]!), 'prompt-hook'].join(' ');
+}
+const PROMPT_HOOK_COMMAND = promptHookCommand();
 
 /**
  * Every spelling the installer writes (a settings.json can carry the other
@@ -322,9 +330,14 @@ const PROMPT_HOOK_COMMAND = process.platform === 'win32'
  */
 const PROMPT_HOOK_FORMS = [
   'spannercg prompt-hook', 'spannercg.cmd prompt-hook',
+  'sqlitecg prompt-hook', 'sqlitecg.cmd prompt-hook',
 ];
+function isInstalledHook(command: unknown): boolean {
+  return typeof command === 'string' && (PROMPT_HOOK_FORMS.includes(command) ||
+    (command.startsWith("'") && command.endsWith("sqlitecg.js' prompt-hook")));
+}
 function isPromptHookCommand(command: unknown): boolean {
-  return typeof command === 'string' && PROMPT_HOOK_FORMS.some((f) => command.includes(f));
+  return isInstalledHook(command) || (typeof command === 'string' && PROMPT_HOOK_FORMS.some(f => command.includes(f)));
 }
 
 /**
@@ -457,7 +470,7 @@ export function writePromptHookEntry(loc: Location): WriteResult['files'][number
   for (const group of settings.hooks.UserPromptSubmit) {
     if (!group || !Array.isArray(group.hooks)) continue;
     for (const h of group.hooks) {
-      if (h && PROMPT_HOOK_FORMS.includes(h.command) && h.command !== PROMPT_HOOK_COMMAND) {
+      if (h && isInstalledHook(h.command) && h.command !== PROMPT_HOOK_COMMAND) {
         h.command = PROMPT_HOOK_COMMAND;
         migrated = true;
       }

@@ -561,9 +561,13 @@ const projectPathProperty: PropertySchema = {
   description: 'Absolute path to the project to query (or any directory inside it) — spannercg uses the nearest .spannercg/ index at or above that path. Omit to use this session\'s default project. Pass it to query a second codebase, or when the server root has no index of its own (e.g. a monorepo where only sub-projects are indexed, so there is no default project).',
 };
 
+const sqliteMode = process.env.SPANNERCG_BACKEND === 'sqlite';
+const cli = sqliteMode ? 'sqlitecg' : 'spannercg';
+const sourceStorage = sqliteMode ? 'the cached SQLite index' : 'Spanner';
+
 const repoProperty: PropertySchema = {
   type: 'string',
-  description: 'Name of ANOTHER repo indexed on the shared instance to answer this call against, instead of the local project — e.g. "intellij", "spring". Use it to look into a codebase you have NOT checked out (returns verbatim source when the repo opted in to source storage, or indexed symbol signatures, line ranges, and call trails otherwise). A short name resolves leniently (unique suffix match); an unknown/ambiguous name returns the list of served repos. Omit for the local project. spannercg_list_repos shows what is available.',
+  description: sqliteMode ? 'Local checkout or cached repository ID. Use spannercg_list_repos to discover available IDs.' : 'Name of ANOTHER repo indexed on the shared instance to answer this call against, instead of the local project — e.g. "intellij", "spring". Use it to look into a codebase you have NOT checked out (returns verbatim source when the repo opted in to source storage, or indexed symbol signatures, line ranges, and call trails otherwise). A short name resolves leniently (unique suffix match); an unknown/ambiguous name returns the list of served repos. Omit for the local project. spannercg_list_repos shows what is available.',
 };
 
 /**
@@ -813,7 +817,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: 'spannercg_list_repos',
-    description: 'List the repos indexed on the shared instance this server is bound to, with how recently each was built. Use it to discover what you can query cross-repo, then pass a name as `repo` to any tool. Only meaningful when the server is bound to a shared instance.',
+    description: sqliteMode ? 'List local checkouts and cached SQLite graphs. Pass a repository ID as repo to any query.' : 'List the repos indexed on the shared instance this server is bound to, with how recently each was built. Use it to discover what you can query cross-repo, then pass a name as `repo` to any tool. Only meaningful when the server is bound to a shared instance.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -878,7 +882,8 @@ export function getStaticTools(): ToolDefinition[] {
  * status) remain fully functional — handlers stay, the library API and CLI are
  * untouched, and `SPANNERCG_MCP_TOOLS=explore,node,...` re-enables any of them.
  */
-const DEFAULT_MCP_TOOLS = new Set(['explore']);
+const DEFAULT_MCP_TOOLS = new Set(process.env.SPANNERCG_BACKEND === 'sqlite'
+  ? tools.map(t => t.name.replace(/^spannercg_/, '')) : ['explore']);
 
 /**
  * Tool handler that executes tools against a SpannerCG instance
@@ -1123,7 +1128,7 @@ export class ToolHandler {
         'spannercg_search',
         'spannercg_node',
       ]);
-      if (stats.fileCount < TINY_REPO_FILE_THRESHOLD) {
+      if (process.env.SPANNERCG_BACKEND !== 'sqlite' && stats.fileCount < TINY_REPO_FILE_THRESHOLD) {
         // The gate keys off the LOCAL default repo's size, but spannercg_list_repos
         // is an instance-level discovery tool — its usefulness has nothing to do
         // with how small THIS repo is, so it survives the tiny-repo trim (E3).
@@ -1164,6 +1169,12 @@ export class ToolHandler {
     if (!projectPath) {
       if (!this.cg) {
         const searched = this.defaultProjectHint ?? process.cwd();
+        if (sqliteMode) {
+          throw new NotIndexedError(
+            'No SQLiteCG index found for ' + searched + '. Use spannercg_list_repos and pass a repo ID, ' +
+            'or pass projectPath for another checkout. The project owner can run sqlitecg index or sqlitecg pull <id>.'
+          );
+        }
         const attachHint = this.defaultOpenFailure ? `\n${this.defaultOpenFailure}\n` : '';
         throw new NotIndexedError(
           'No SpannerCG project is loaded for this session.\n' + attachHint +
@@ -1208,6 +1219,9 @@ export class ToolHandler {
     const resolvedRoot = findNearestCodeGraphRoot(projectPath);
 
     if (!resolvedRoot) {
+      if (sqliteMode) throw new NotIndexedError(
+        'No SQLiteCG index found for ' + projectPath + '. Use spannercg_list_repos and pass a repo ID.'
+      );
       throw new NotIndexedError(
         `The project at ${projectPath} isn't indexed with spannercg (no .spannercg/ directory found ` +
         'walking up from it), so spannercg cannot query it. Use your built-in tools (Read/Grep/Glob) ' +
@@ -1256,6 +1270,14 @@ export class ToolHandler {
    *  router's handles so a reconfigure doesn't leak Spanner connections. */
   setRepoRouter(router: RepoRouter | null): void {
     if (this.repoRouter && this.repoRouter !== router) {
+      // Catalog changes can also replace the snapshots reached by projectPath.
+      if (sqliteMode) {
+        for (const [root, cg] of this.projectCache) {
+          if (!cg.isAttached()) continue;
+          this.projectCache.delete(root);
+          cg.close();
+        }
+      }
       try { this.repoRouter.closeAll(); } catch { /* best effort */ }
     }
     this.repoRouter = router;
@@ -4405,7 +4427,7 @@ export class ToolHandler {
     if (verbatimFilesIncluded === 0 && symbolOnlyFilesIncluded > 0) {
       lines[sourceHeadingIdx] = '**Symbols & Signatures**';
       lines[verbatimHeaderIdx] =
-        '> Source code is not stored in Spanner for this repository (and no local checkout was found). Showing indexed symbol signatures, line ranges, and relationships below.';
+        `> Source code is not stored in ${sourceStorage} for this repository (and no local checkout was found). Showing indexed symbol signatures, line ranges, and relationships below.`;
     } else if (verbatimFilesIncluded > 0 && symbolOnlyFilesIncluded > 0) {
       lines[verbatimHeaderIdx] +=
         ' (Files without stored source show their indexed symbol signatures and line ranges instead.)';
@@ -4634,7 +4656,7 @@ export class ToolHandler {
     const out: string[] = [
       header,
       remoteNoSource
-        ? `Returning ${rendered.length} symbol definition${rendered.length === 1 ? '' : 's'} (source not stored in Spanner; showing signatures and trails)${listed.length ? `; ${listed.length} more listed below` : ''}.`
+        ? `Returning ${rendered.length} symbol definition${rendered.length === 1 ? '' : 's'} (source not stored in ${sourceStorage}; showing signatures and trails)${listed.length ? `; ${listed.length} more listed below` : ''}.`
         : `Returning ${rendered.length} in full${listed.length ? `; ${listed.length} more listed below` : ''} — pick the one you need (no Read required).`,
       '',
       rendered.join('\n\n---\n\n'),
@@ -4678,7 +4700,7 @@ export class ToolHandler {
     const normalize = (p: string) => p.replace(/\\/g, '/').replace(/^(?:\.?\/+)+/, '').replace(/\/+$/, '');
     const wantLower = normalize(fileArg).toLowerCase();
     const allFiles = await cg.getFiles();
-    if (allFiles.length === 0) return this.textResult('No files indexed. Run `spannercg index` first.');
+    if (allFiles.length === 0) return this.textResult('No files indexed. Run `' + cli + ' index` first.');
 
     let resolved = allFiles.find((f) => f.path.toLowerCase() === wantLower);
     let candidates: typeof allFiles = [];
@@ -4749,7 +4771,7 @@ export class ToolHandler {
     const content = await src.text(filePath);
     if (content === null) {
       const out = cg.isAttached()
-        ? [`**${filePath}** — source code is not stored in Spanner for this repository (and no local checkout was found). ${depSummary}`, '']
+        ? [`**${filePath}** — source code is not stored in ${sourceStorage} for this repository (and no local checkout was found). ${depSummary}`, '']
         : [`**${filePath}** — could not read from disk (it may have moved since indexing). ${depSummary}`, ''];
       if (nodes.length) out.push(...symbolMap('**Symbols**'));
       if (!cg.isAttached()) {
@@ -4968,7 +4990,7 @@ export class ToolHandler {
     const mismatch = await this.worktreeMismatchFor(args.projectPath as string | undefined);
 
     const lines: string[] = [
-      '**SpannerCG Status**',
+      sqliteMode ? '**SQLiteCG Status**' : '**SpannerCG Status**',
       '',
     ];
     if (mismatch) {
@@ -5016,7 +5038,7 @@ export class ToolHandler {
       lines.push(
         `**Pending resolution:** ⚠ ${pendingRefs} references from an interrupted ` +
         `index run — some caller/impact edges are missing until the next sync ` +
-        `(any file change triggers it, or run \`spannercg sync\`)`
+        `(any file change triggers it, or run \`${cli} sync\`)`
       );
     }
 
@@ -5081,7 +5103,7 @@ export class ToolHandler {
     const allFiles = await cg.getFiles();
 
     if (allFiles.length === 0) {
-      return this.textResult('No files indexed. Run `spannercg index` first.');
+      return this.textResult('No files indexed. Run `' + cli + ' index` first.');
     }
 
     // Filter by path prefix. Stored paths are project-relative POSIX (e.g.
@@ -5588,7 +5610,7 @@ export class ToolHandler {
       const numbered = node.startLine ? numberSourceLines(code, node.startLine) : code;
       lines.push('', '```' + node.language, numbered, '```');
     } else if (opts?.sourceNotStored) {
-      lines.push('', '> Source code is not stored in Spanner for this repository (and no local checkout was found); showing indexed signature and call trail.');
+      lines.push('', `> Source code is not stored in ${sourceStorage} for this repository (and no local checkout was found); showing indexed signature and call trail.`);
     }
 
     return lines.join('\n');

@@ -45,6 +45,12 @@ describe('resolveConnectionProfile (2-layer backend resolution)', () => {
     expect(resolveConnectionProfile(makeEnv())).toBeNull();
   });
 
+  it('ignores machine configuration in SQLite mode', () => {
+    const env = makeEnv({ SPANNERCG_BACKEND: 'sqlite' });
+    writeGlobalConfig({ project: 'p1', instance: 'i1' }, env);
+    expect(resolveConnectionProfile(env)).toBeNull();
+  });
+
   it('resolves file-only cloud (implicit and explicit backend) and file-only omni', () => {
     const env = makeEnv();
     writeGlobalConfig({ project: 'p1', instance: 'i1', registryDatabase: 'reg-1' }, env);

@@ -48,6 +48,9 @@ export {
 } from './config-writer';
 export type { InstallLocation } from './config-writer';
 
+const cli = process.env.SPANNERCG_BACKEND === 'sqlite' ? 'sqlitecg' : 'spannercg';
+const appName = cli === 'sqlitecg' ? 'SQLiteCG' : 'SpannerCG';
+
 // Dynamic import helper — tsc compiles import() to require() in CJS mode,
 // which fails for ESM-only packages. This bypasses the transformation.
 // eslint-disable-next-line @typescript-eslint/no-implied-eval
@@ -91,7 +94,7 @@ export async function runInstaller(): Promise<void> {
 export async function runInstallerWithOptions(opts: RunInstallerOptions): Promise<void> {
   const clack = await importESM('@clack/prompts');
 
-  clack.intro(`SpannerCG v${getVersion()}`);
+  clack.intro(`${appName} v${getVersion()}`);
 
   // --yes implies all defaults; explicit flags still win.
   const useDefaults = opts.yes === true;
@@ -109,7 +112,7 @@ export async function runInstallerWithOptions(opts: RunInstallerOptions): Promis
 
   // Step 2: install the spannercg npm package on PATH (always offered;
   // matches existing behavior). Skipped when --yes (assume present).
-  if (!useDefaults) {
+  if (!useDefaults && process.env.SPANNERCG_BACKEND !== 'sqlite') {
     const shouldInstallGlobally = await clack.confirm({
       message: 'Install the spannercg CLI on your PATH? (Required so agents can launch the MCP server)',
       initialValue: true,
@@ -175,7 +178,7 @@ export async function runInstallerWithOptions(opts: RunInstallerOptions): Promis
     autoAllow = true;
   } else if (targets.some((t) => t.id === 'claude')) {
     const ans = await clack.confirm({
-      message: 'Auto-allow SpannerCG commands? (Skips permission prompts in Claude Code)',
+      message: `Auto-allow ${appName} commands? (Skips permission prompts in Claude Code)`,
       initialValue: true,
     });
     if (clack.isCancel(ans)) {
@@ -203,7 +206,7 @@ export async function runInstallerWithOptions(opts: RunInstallerOptions): Promis
     } else {
       const ans = await clack.confirm({
         message:
-          'Front-load SpannerCG on “how / where / trace” prompts? Auto-injects structural context so answers need fewer steps (adds a moment to those prompts; Claude Code only).',
+          `Include ${appName} context for structural questions in Claude Code?`,
         initialValue: true,
       });
       if (clack.isCancel(ans)) {
@@ -244,14 +247,16 @@ export async function runInstallerWithOptions(opts: RunInstallerOptions): Promis
   // index a surprise directory (e.g. a shell sitting in $HOME). Same next step
   // regardless of global/local scope.
   clack.note(
-    location === 'local'
+    process.env.SPANNERCG_BACKEND === 'sqlite'
+      ? 'Run sqlitecg index in your checkout or sqlitecg pull <repo-id> for a published index.'
+      : location === 'local'
       ? 'spannercg index       # build this project’s graph (one time; auto-syncs after)'
       : 'cd <your-project>\nspannercg index       # build a project’s graph (one time; auto-syncs after)',
     'Next: index a project',
   );
 
   const finalNote = targets.length > 0
-    ? `Done! Restart your agent${targets.length > 1 ? 's' : ''} to use CodeGraph.`
+    ? `Done! Restart your agent${targets.length > 1 ? 's' : ''} to use ${appName}.`
     : 'Done!';
   clack.outro(finalNote);
 }
@@ -407,7 +412,7 @@ export function refreshTargets(
 export async function runUninstaller(opts: RunUninstallerOptions): Promise<void> {
   const clack = await importESM('@clack/prompts');
 
-  clack.intro(`SpannerCG v${getVersion()} — uninstall`);
+  clack.intro(`${appName} v${getVersion()} — uninstall`);
 
   const useDefaults = opts.yes === true;
 
@@ -421,7 +426,7 @@ export async function runUninstaller(opts: RunUninstallerOptions): Promise<void>
     location = 'global';
   } else {
     const sel = await clack.select({
-      message: 'Remove SpannerCG from all your projects, or just this one?',
+      message: `Remove ${appName} from all your projects, or just this one?`,
       options: [
         { value: 'global' as const, label: 'All projects (global)', hint: '~/.claude, ~/.cursor, ~/.codex, ~/.config/opencode, ~/.hermes, ~/.gemini, ~/.kiro' },
         { value: 'local'  as const, label: 'Just this project (local)', hint: './.claude, ./.cursor, ./opencode.jsonc, ./.gemini, ./.kiro' },
@@ -469,7 +474,7 @@ export async function runUninstaller(opts: RunUninstallerOptions): Promise<void>
   // Step 4: for local uninstall, the index dir is separate — point at
   // `uninit` so the user knows it's still there (and how to remove it).
   if (location === 'local' && fs.existsSync(getCodeGraphDir(process.cwd()))) {
-    clack.log.info(`The ${codeGraphDirName()}/ index for this project is still here. Run \`spannercg uninit\` to delete it.`);
+    clack.log.info(`The ${codeGraphDirName()}/ index for this project is still here. Run \`${cli} uninit\` to delete it.`);
   }
 
   // Step 4b: the CLI binary itself (global uninstall only — a project-scoped
@@ -527,13 +532,13 @@ export async function runUninstaller(opts: RunUninstallerOptions): Promise<void>
   if (removed.length > 0) {
     const names = removed.map((r) => r.displayName).join(', ');
     clack.outro(
-      `Removed SpannerCG from ${removed.length} agent${removed.length > 1 ? 's' : ''}: ${names}. ` +
+      `Removed ${appName} from ${removed.length} agent${removed.length > 1 ? 's' : ''}: ${names}. ` +
       `Restart ${removed.length > 1 ? 'them' : 'it'} to apply.` + cliNote,
     );
   } else if (cliRemoved) {
-    clack.outro(`No ${location} agent had SpannerCG configured.` + cliNote);
+    clack.outro(`No ${location} agent had ${appName} configured.` + cliNote);
   } else {
-    clack.outro(`SpannerCG was not configured in any ${location} agent — nothing to remove.`);
+    clack.outro(`${appName} was not configured in any ${location} agent — nothing to remove.`);
   }
 }
 
@@ -573,7 +578,7 @@ async function resolveTargets(
   const initial = initialValues.length > 0 ? initialValues : ['claude'];
 
   const choice = await clack.multiselect<string>({
-    message: 'Which agents should SpannerCG configure?',
+    message: `Which agents should ${appName} configure?`,
     options: ALL_TARGETS.map((t) => {
       const det = detected.find(({ target }) => target.id === t.id)!.detection;
       const flag = det.installed ? '(detected)' : '(not found)';
@@ -616,11 +621,11 @@ export async function offerWatchFallback(
   if (!reason) return; // Watcher runs normally — nothing to set up.
 
   clack.log.warn(`Live file watching is disabled here — ${reason}.`);
-  clack.log.info('Until you re-sync, the SpannerCG index stays frozen — it will not pick up edits on its own.');
+  clack.log.info(`Until you re-sync, the ${appName} index stays frozen — it will not pick up edits on its own.`);
 
   // No git repo → the commit-hook path doesn't apply; point at manual sync.
   if (!isGitRepo(projectPath)) {
-    clack.log.info('Run `spannercg sync` after changing files to refresh the index.');
+    clack.log.info(`Run \`${cli} sync\` after changing files to refresh the index.`);
     return;
   }
 
@@ -635,22 +640,22 @@ export async function offerWatchFallback(
     choice = 'hook';
   } else {
     const sel = await clack.select({
-      message: 'How should SpannerCG keep its index fresh?',
+      message: `How should ${appName} keep its index fresh?`,
       options: [
         { value: 'hook' as const, label: 'Sync on git commit / pull / checkout', hint: 'installs git hooks (recommended)' },
-        { value: 'manual' as const, label: 'I\'ll run `spannercg sync` myself', hint: 'fully manual' },
+        { value: 'manual' as const, label: `I'll run \`${cli} sync\` myself`, hint: 'fully manual' },
       ],
       initialValue: 'hook' as const,
     });
     if (clack.isCancel(sel)) {
-      clack.log.info('Skipped — run `spannercg sync` after changes to refresh the index.');
+      clack.log.info(`Skipped — run \`${cli} sync\` after changes to refresh the index.`);
       return;
     }
     choice = sel;
   }
 
   if (choice === 'manual') {
-    clack.log.info('Run `spannercg sync` after changing files to refresh the index.');
+    clack.log.info(`Run \`${cli} sync\` after changing files to refresh the index.`);
     return;
   }
 
@@ -660,11 +665,11 @@ export async function offerWatchFallback(
       `Installed git ${result.installed.join(', ')} hook${result.installed.length > 1 ? 's' : ''} — ` +
       'the index refreshes in the background after each.',
     );
-    clack.log.info('Run `spannercg sync` anytime to refresh immediately.');
+    clack.log.info(`Run \`${cli} sync\` anytime to refresh immediately.`);
   } else {
     clack.log.warn(
       `Could not install git hooks${result.skipped ? ` (${result.skipped})` : ''}. ` +
-      'Run `spannercg sync` after changes instead.',
+      `Run \`${cli} sync\` after changes instead.`,
     );
   }
 }

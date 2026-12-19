@@ -130,12 +130,18 @@ export class RepoRouter {
    *  harmlessly, and the machine-config path (engineer-attach, CUJ J3) has no
    *  repoId at all: the router serves the whole instance, not one repo. */
   constructor(
-    private readonly reg: Omit<RegistryBackendConfig, 'repoId'> & { repoId?: string },
+    private readonly reg: (Omit<RegistryBackendConfig, 'repoId'> & { repoId?: string }) | null,
     private readonly deps?: RepoRouterDeps
   ) {}
 
+  /** The local catalog uses the same name resolution, lifetime and eviction rules. */
+  static sqlite(): RepoRouter {
+    return new RepoRouter(null, { resolveFreshnessTtlMs: 0 });
+  }
+
   /** The instance the router serves, for display (`omni @ <endpoint>` on Omni). */
   get instanceLabel(): string {
+    if (!this.reg) return 'SQLite';
     return isOmniConfig(this.reg) ? formatSpannerBackendLabel(this.reg) : this.reg.instance;
   }
 
@@ -158,7 +164,7 @@ export class RepoRouter {
    *  just-synced repo self-heals immediately. */
   async listRepos(force = false): Promise<RepoInfo[]> {
     const now = nowMs();
-    if (!force && this.listCache && now - this.listCache.at < LIST_TTL_MS) return this.listCache.repos;
+    if (this.reg && !force && this.listCache && now - this.listCache.at < LIST_TTL_MS) return this.listCache.repos;
     if (this.listInFlight) return this.listInFlight;
 
     const p = this.fetchRepos();
@@ -171,6 +177,15 @@ export class RepoRouter {
   }
 
   private async fetchRepos(): Promise<RepoInfo[]> {
+    if (!this.reg) {
+      const { entries } = await import('../sqlite/catalog');
+      const repos = entries().map(entry => ({
+        repoId: entry.id, graphDatabase: entry.id, headSha: entry.revision,
+        languages: JSON.parse(entry.languages) as string[], updatedAt: entry.updated,
+      }));
+      this.listCache = { at: nowMs(), repos };
+      return repos;
+    }
     if (this.deps?.listRepos) {
       try {
         const rows = await withTimeout(this.deps.listRepos(), LIST_TIMEOUT_MS);
@@ -231,6 +246,7 @@ export class RepoRouter {
     const hadCache = this.listCache !== null;
     const cacheAge = this.listCache ? nowMs() - this.listCache.at : Infinity;
     let res = resolveRepoName(name, await this.listRepos());
+    if (!this.reg) return res;
     if (!res.ok && res.reason === 'unknown' && hadCache) {
       res = resolveRepoName(name, await this.listRepos(true));
     } else if (res.ok && hadCache && this.handles.has(res.repo.repoId) && cacheAge >= freshnessTtlMs) {
@@ -257,20 +273,8 @@ export class RepoRouter {
     if (inFlight) return inFlight;
 
     this.evictIdle();
-    const cfg: SpannerBackendConfig = {
-      ...fromConnectionProfile(toConnectionProfile(this.reg)),
-      database: repo.graphDatabase,
-    };
-    const displayRoot = path.join(
-      os.tmpdir(),
-      'spannercg-remote',
-      repo.repoId.replace(/[^a-zA-Z0-9_-]/g, '_') || '_'
-    );
-
     const p = (async () => {
-      const cg = this.deps?.openGraph
-        ? await this.deps.openGraph(cfg, displayRoot)
-        : await (await import('../index')).CodeGraph.openAttachedFromConfig(cfg, displayRoot);
+      const cg = await this.openGraph(repo);
       if (this.closed) {
         try { cg.destroy(); } catch { /* best effort */ }
         return cg;
@@ -296,6 +300,28 @@ export class RepoRouter {
         this.opening.delete(openKey);
       }
     }
+  }
+
+  private async openGraph(repo: RepoInfo): Promise<CodeGraph> {
+    if (!this.reg) {
+      const { entryById } = await import('../sqlite/catalog');
+      const entry = entryById(repo.repoId);
+      if (!entry) throw new Error('This index was unregistered. Refresh the repository list.');
+      return (await import('../index')).CodeGraph.openSqliteReader(entry.file, entry.root ?? entry.file + '.checkout');
+    }
+    const cfg: SpannerBackendConfig = {
+      ...fromConnectionProfile(toConnectionProfile(this.reg)),
+      database: repo.graphDatabase,
+    };
+    const displayRoot = path.join(
+      os.tmpdir(),
+      'spannercg-remote',
+      repo.repoId.replace(/[^a-zA-Z0-9_-]/g, '_') || '_'
+    );
+
+    return this.deps?.openGraph
+      ? this.deps.openGraph(cfg, displayRoot)
+      : (await import('../index')).CodeGraph.openAttachedFromConfig(cfg, displayRoot);
   }
 
   private evictIdle(): void {

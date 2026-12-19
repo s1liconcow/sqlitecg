@@ -32,8 +32,8 @@ import {
 import { SpannerStore } from '../db/spanner-store';
 import {
   DEFAULT_OMNI_ENDPOINT,
-  fromConnectionProfile,
   isOmniConfig,
+  fromConnectionProfile,
   toConnectionProfile,
   type SpannerBackendKind,
 } from '../db/connection-profile';
@@ -57,6 +57,8 @@ import type {
  *  from a source means that graph DB was unreachable; the repo still renders. */
 export interface GraphSample {
   stats: GraphStats;
+  indexedBytes?: number;
+  scipCoveredFiles?: number;
   unresolvedRefs: number | null;
   /** Distinct names in the backlog (occurrences vs unique symbols). */
   unresolvedDistinct: number | null;
@@ -77,7 +79,7 @@ export interface GraphSample {
 /** Injected reads. The real adapter backs these with Spanner; tests fake them. */
 export interface PortalSources {
   instance: {
-    backend?: SpannerBackendKind;
+    backend?: SpannerBackendKind | 'sqlite';
     endpoint?: string | null;
     project: string | null;
     instance: string;
@@ -230,14 +232,14 @@ async function buildRepo(row: RegistryRepoRow, src: PortalSources): Promise<Repo
       nodes,
       edges,
       files,
-      indexedBytes: 0,
+      indexedBytes: sample?.indexedBytes ?? 0,
       approxLoc: null,
       edgesPerNode: nodes > 0 ? Math.round((edges / nodes) * 100) / 100 : 0,
       filesByLanguage,
     },
     quality: {
-      scipCoveragePct: null,
-      scipCoveredFiles: null,
+      scipCoveragePct: sample?.scipCoveredFiles == null ? null : pct(sample.scipCoveredFiles, files),
+      scipCoveredFiles: sample?.scipCoveredFiles ?? null,
       edgesByProvenance: prov,
       compilerVerifiedPct,
       refResolutionPct,
@@ -279,9 +281,9 @@ export async function buildPortalData(src: PortalSources): Promise<PortalData> {
     totalBytes += repo.scale.indexedBytes;
   }
 
-  const isOmni = isOmniConfig(src.instance);
+  const isOmni = src.instance.backend === 'omni';
   const instance: InstanceSummary = {
-    backend: isOmni ? 'omni' : 'cloud',
+    backend: src.instance.backend ?? 'cloud',
     ...(isOmni ? { endpoint: src.instance.endpoint ?? DEFAULT_OMNI_ENDPOINT } : {}),
     project: isOmni ? null : (src.instance.project ?? '—'),
     instance: src.instance.instance,

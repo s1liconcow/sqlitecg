@@ -1,21 +1,17 @@
 {
   "mcpServers": {
     "spannercg": {
-      "command": "npx",
+      "command": "sqlitecg",
       "args": [
-        "-y",
-        "@google-cloud/spannercg@0.1.19",
         "serve",
         "--mcp"
       ],
       "env_vars": [
-        "GOOGLE_APPLICATION_CREDENTIALS",
-        "SPANNERCG_SPANNER_BACKEND",
-        "SPANNERCG_SPANNER_PROJECT",
-        "SPANNERCG_SPANNER_INSTANCE",
-        "SPANNERCG_SPANNER_ENDPOINT",
-        "SPANNERCG_REGISTRY_DATABASE",
-        "XDG_CONFIG_HOME"
+        "SQLITECG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "SPANNERCG_MCP_TOOLS",
+        "SPANNERCG_DIR"
       ]
     }
   }

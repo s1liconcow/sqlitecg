@@ -1,11 +1,11 @@
 {
-  "name": "spannercg",
+  "name": "sqlitecg",
   "interface": {
-    "displayName": "SpannerCG"
+    "displayName": "SQLiteCG"
   },
   "plugins": [
     {
-      "name": "spannercg",
+      "name": "sqlitecg",
       "source": {
         "source": "local",
         "path": "./plugin"

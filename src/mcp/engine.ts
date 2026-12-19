@@ -20,11 +20,13 @@
 
 import * as fs from 'fs';
 import * as os from 'os';
+import * as path from 'path';
 import type CodeGraph from '../index';
 import { findNearestCodeGraphRoot, isInitialized } from '../directory';
 import { watchDisabledReason } from '../sync';
 import { ToolHandler } from './tools';
 import { QueryPool, resolvePoolSize } from './query-pool';
+import { sqliteHome } from '../sqlite/home';
 import { RepoRouter } from './repo-router';
 import { clearAttachCaches, resolveRegistryCoords } from '../db/attach-resolver';
 import { globalConfigPath } from '../setup/global-config';
@@ -135,7 +137,8 @@ export class MCPEngine {
 
   private readConfigMtimeMs(): number | null {
     try {
-      return fs.statSync(globalConfigPath()).mtimeMs;
+      return fs.statSync(process.env.SPANNERCG_BACKEND === 'sqlite'
+        ? path.join(sqliteHome(), 'catalog.db') : globalConfigPath()).mtimeMs;
     } catch {
       return null;
     }
@@ -161,6 +164,9 @@ export class MCPEngine {
 
   /** Whether the default project's SpannerCG is open. */
   hasDefaultCodeGraph(): boolean {
+    // A pull can replace the default snapshot. Invalidate before the session
+    // decides whether to reopen it, so the very next request uses the new one.
+    this.refreshConfigIfChanged();
     return this.toolHandler.hasDefaultCodeGraph();
   }
 
@@ -244,7 +250,8 @@ export class MCPEngine {
     this.configMtimeMs = this.readConfigMtimeMs();
     try {
       const coords = resolveRegistryCoords();
-      const router = coords ? new RepoRouter(coords) : null;
+      const router = process.env.SPANNERCG_BACKEND === 'sqlite'
+        ? RepoRouter.sqlite() : coords ? new RepoRouter(coords) : null;
       this.toolHandler.setRepoRouter(router);
       router?.warm(); // background list fetch so initialize's note is warm
     } catch {
