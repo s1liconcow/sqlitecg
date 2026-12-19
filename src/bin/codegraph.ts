@@ -46,7 +46,7 @@ try {
   (require('node:module') as { enableCompileCache?: () => void }).enableCompileCache?.();
 } catch { /* cache is best-effort */ }
 
-import type { WriterOptions as SqliteWriterOptions } from '../sqlite/commands';
+import type { SyncBase, WriterOptions as SqliteWriterOptions } from '../sqlite/commands';
 import { Command, Option } from 'commander';
 import { CANCEL as SETUP_CANCEL, type Prompter as SetupPrompter } from '../setup/prompter';
 import * as crypto from 'crypto';
@@ -1687,7 +1687,7 @@ program
 
       const { default: CodeGraph } = await loadCodeGraph();
 
-      let base: string | undefined;
+      let base: SyncBase | undefined;
       if (noLocalState && sqlite) {
         activateEphemeralScratch(projectPath);
         base = await sqlite.hydrate(projectPath, options);

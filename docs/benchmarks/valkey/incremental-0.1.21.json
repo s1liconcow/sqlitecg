@@ -1,0 +1,156 @@
+{
+  "repo": "valkey-io/valkey",
+  "revision": "6a3f40e843f4374a7d165c2a8dd1fb75590f04d1",
+  "file": "src/t_string.c",
+  "before": "void getCommand(client *c) {\n    getGenericCommand(c);\n}",
+  "after": "static void sqlitecgBenchGet(client *c) {\n    getGenericCommand(c);\n}\n\nvoid getCommand(client *c) {\n    sqlitecgBenchGet(c);\n}",
+  "sqlitecg": "0.1.21",
+  "node": "v24.22.3",
+  "moto": "5.2.7",
+  "units": "S3 object body bytes, excluding HTTP headers, framing, multipart control XML and TLS",
+  "index": {
+    "objects": {},
+    "total": 0,
+    "seconds": 13.838
+  },
+  "graph": {
+    "initial_publish": {
+      "objects": {
+        "put_snapshot": 16290982,
+        "put_manifest": 352
+      },
+      "total": 16291334,
+      "seconds": 2.492
+    },
+    "initial_pull": {
+      "objects": {
+        "get_manifest": 352,
+        "get_snapshot": 16290982
+      },
+      "total": 16291334,
+      "seconds": 0.846
+    },
+    "update": {
+      "objects": {
+        "get_manifest": 352,
+        "put_delta": 1098088,
+        "put_manifest": 661
+      },
+      "total": 1099101,
+      "seconds": 3.127
+    },
+    "warm_pull": {
+      "objects": {
+        "get_manifest": 661,
+        "get_delta": 1098088
+      },
+      "total": 1098749,
+      "seconds": 0.837
+    },
+    "repeat_pull": {
+      "objects": {
+        "get_manifest": 661
+      },
+      "total": 661,
+      "seconds": 0.501
+    },
+    "cold_pull": {
+      "objects": {
+        "get_manifest": 661,
+        "get_snapshot": 16290982,
+        "get_delta": 1098088
+      },
+      "total": 17389731,
+      "seconds": 1.419
+    },
+    "full_publish": {
+      "objects": {
+        "get_manifest": 661,
+        "put_snapshot": 16298502,
+        "put_manifest": 352
+      },
+      "total": 16299515,
+      "seconds": 2.377
+    },
+    "target_sha256": "c05fc8a94f736815229e5c46e48042ea01a1821837acc2955e7b8f9e55495f02",
+    "full_pull": {
+      "objects": {
+        "get_manifest": 352,
+        "get_snapshot": 16298502
+      },
+      "total": 16298854,
+      "seconds": 0.924
+    },
+    "warm_saving_percent": 93.26
+  },
+  "source": {
+    "initial_publish": {
+      "objects": {
+        "put_snapshot": 20071755,
+        "put_manifest": 351
+      },
+      "total": 20072106,
+      "seconds": 3.198
+    },
+    "initial_pull": {
+      "objects": {
+        "get_manifest": 351,
+        "get_snapshot": 20071755
+      },
+      "total": 20072106,
+      "seconds": 1.041
+    },
+    "update": {
+      "objects": {
+        "get_manifest": 351,
+        "put_delta": 1111951,
+        "put_manifest": 660
+      },
+      "total": 1112962,
+      "seconds": 2.01
+    },
+    "warm_pull": {
+      "objects": {
+        "get_manifest": 660,
+        "get_delta": 1111951
+      },
+      "total": 1112611,
+      "seconds": 0.858
+    },
+    "repeat_pull": {
+      "objects": {
+        "get_manifest": 660
+      },
+      "total": 660,
+      "seconds": 0.513
+    },
+    "cold_pull": {
+      "objects": {
+        "get_manifest": 660,
+        "get_snapshot": 20071755,
+        "get_delta": 1111951
+      },
+      "total": 21184366,
+      "seconds": 1.396
+    },
+    "full_publish": {
+      "objects": {
+        "get_manifest": 660,
+        "put_snapshot": 20077341,
+        "put_manifest": 351
+      },
+      "total": 20078352,
+      "seconds": 3.211
+    },
+    "target_sha256": "6cdc1115337624f90712e083d73f14af8cfff536ad4d183f04891f6e298bfd16",
+    "full_pull": {
+      "objects": {
+        "get_manifest": 351,
+        "get_snapshot": 20077341
+      },
+      "total": 20077692,
+      "seconds": 0.903
+    },
+    "warm_saving_percent": 94.46
+  }
+}

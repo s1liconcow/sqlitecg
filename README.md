@@ -6,11 +6,9 @@ codebase into SQLite and serves queries locally through the CLI, a localhost
 dashboard, or an MCP server. A team can build each graph once, publish it to
 a private S3 bucket, and let engineers download it for offline use.
 
-In the [Valkey benchmark](docs/benchmarks/valkey), SQLiteCG indexed 1,020
-files in 14.18 seconds (median of three builds on 0.1.19). With gzip in
-0.1.20, the 66.9 MiB graph downloaded as 15.5 MiB. The benchmark includes
-the [full report](docs/benchmarks/valkey/Valkey-report-0.1.20.html) and
-[transfer measurements](docs/benchmarks/valkey/compressed-transfers.json).
+In the [Valkey benchmark](docs/benchmarks/valkey), a one-file change took
+**1.05 MiB** to refresh an existing graph cache in 0.1.21. A full download
+of the same updated graph took 15.54 MiB. Both figures include the manifest.
 
 ## Install from this checkout
 
@@ -70,11 +68,11 @@ or save credentials. You can also pass `--s3 s3://bucket/prefix` to an individua
 operation or set `SQLITECG_S3`. For a compatible service, set
 `AWS_ENDPOINT_URL_S3` to its endpoint URL.
 
-Starting with SQLiteCG 0.1.20, publishers gzip snapshots by default. Upgrade
-readers before enabling compressed uploads. New readers can also pull the
-original uncompressed format. Add `--no-compress` to `publish`, `index --publish`,
-`sync --publish` or a stateless writer to support older readers during rollout.
-The publisher needs temporary disk space for both the snapshot and its gzip copy.
+**Upgrade readers first.** SQLiteCG 0.1.21 writes incremental updates by
+default and reads all three formats. For 0.1.20 readers, add
+`--full-snapshot` to each publication to keep serving full gzip files.
+For earlier readers use `--no-compress` to serve raw SQLite. Both options
+work with `publish`, `index --publish`, `sync --publish` and stateless jobs.
 
 ```sh
 export AWS_REGION=us-east-1
@@ -84,17 +82,36 @@ sqlitecg publish --repo-id team/project
 sqlitecg sync --publish
 ```
 
+The first publication uploads a complete gzip snapshot. The publisher keeps
+one private copy of the last SQLite file per S3 destination and repository in
+`SQLITECG_HOME/published`. Later publications compare a fresh snapshot with
+that verified copy. If the SQLite bytes match, the publisher can skip the
+object upload. Otherwise it uploads a compressed binary patch and updates the
+manifest conditionally. Keep this directory between builds to minimize traffic.
+
+The publisher starts a new full snapshot when the previous copy is missing
+or differs from the S3 version, source or SCIP coverage switches on or off,
+the graph shrinks by more than half, or a patch would take the chain past
+eight patches or half the compressed base size. To compact earlier or
+repair a missing object, use `sqlitecg publish --full-snapshot`. Allow
+temporary disk space for the old and new SQLite files and compressed output.
+
 **Full source is opt-in on each publication.** Use `sqlitecg publish --store-source`
-or `sqlitecg index --publish --store-source` to enable source snippets and the
+or `sqlitecg sync --publish --store-source` to enable source snippets and the
 file viewer without a checkout. SQLiteCG verifies indexed file hashes before
 including source. It omits raw YAML and properties files, which can contain
-secrets. Check exclusions and review the source you share. Graph-only snapshots still contain sensitive metadata such as
-paths, identifiers, signatures and documentation. Treat all snapshots as
-private code. Grant write access only to trusted publishers.
+secrets. Check exclusions and review the source you share. A patch chain
+can contain previous versions of files, including deleted content. If
+you need a new base, publish a full snapshot and manage older objects and
+local copies separately. Graph-only snapshots still contain sensitive
+metadata such as paths, identifiers, signatures and documentation.
+Treat all snapshots as private code.
 
 For a fresh CI checkout, set `SQLITECG_S3` and run one of these commands.
-The first builds a graph in disposable storage. Subsequent jobs can fetch the
-previous snapshot, sync changes, and publish a replacement.
+The first builds a graph in disposable storage. Each subsequent stateless
+sync downloads the full base and any patches, updates a disposable copy,
+and can upload just the next patch. Budget for that download on every
+stateless run. Use a persistent writer to avoid it.
 
 ```sh
 export SQLITECG_S3=s3://my-private-bucket/code-indexes
@@ -135,10 +152,17 @@ Use `--repo` with any code query. A unique name suffix is accepted.
 The dashboard at [localhost:7317](http://localhost:7317) includes catalog
 status, search, symbol relationships, and file viewing when source is available.
 Run `sqlitecg pull team/project` when online to refresh. Queries never poll S3.
-Downloads decompress directly into a temporary SQLite file. Subsequent
-queries use the local SQLite database without decompression. An unchanged
-graph reuses the verified file even if the compression setting changes.
-A failed download leaves the previous graph selected.
+A pull downloads only the manifest when the matching file verifies locally.
+Otherwise, it starts from the newest verified local version in the chain and
+fetches only the missing patches. Without a matching copy, it downloads the
+complete base plus all current patches. Readers reconstruct each version in
+temporary files, check its size and SHA-256, and switch the catalog only after
+the final SQLite integrity check. Queries always use ordinary local SQLite.
+
+If an S3 object is damaged or missing, the pull fails and the previous
+working graph stays selected. Have the publisher run
+`sqlitecg publish --full-snapshot` (include `--store-source` if needed),
+then pull again.
 
 - `SQLITECG_HOME` overrides the private directory holding `catalog.db`, cached
   snapshots and daemon state. The usual Linux default is
@@ -149,12 +173,13 @@ A failed download leaves the previous graph selected.
   `sqlitecg drop-repo team/project --remote --yes` removes only the S3 manifest.
   Cached copies and old S3 objects remain until separately cleaned up.
 - Under the prefix, `repos/<base64url-id>.json` points to
-  `objects/<gzip-sha256>.sqlite.gz` in format 2 or
-  `objects/<sqlite-sha256>.sqlite` in format 1. A publisher takes a consistent
-  SQLite snapshot, uploads it, then conditionally updates the manifest.
-  Readers check the size and SHA-256 of both the transferred object and the
-  decoded database, plus schema, SQLite integrity and graph readiness.
-  The digest detects corruption. Trust in the manifest comes from bucket access controls.
+  a raw `objects/<sqlite-sha256>.sqlite` (format 1), a compressed
+  `objects/<gzip-sha256>.sqlite.gz` (format 2), or a compressed base and
+  ordered `objects/<gzip-sha256>.delta.gz` patches (format 3). Keep every
+  referenced object, including older bases. An age-only lifecycle rule can
+  break current downloads. Allow for readers using the previous manifest
+  when cleaning up orphaned objects. Digests detect corruption. Limit
+  manifest writes to trusted publishers.
 - Readers need `s3:GetObject` for the two paths. Discovery and `--all` also need
   `s3:ListBucket` for the manifest prefix. Publishers need read access,
   `s3:ListBucket` to distinguish missing manifests, `s3:PutObject` and

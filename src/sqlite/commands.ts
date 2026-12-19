@@ -1,5 +1,6 @@
 import type { Command } from 'commander';
-import type { Distribution, Manifest } from './distribution';
+import type { Distribution } from './distribution';
+import type { Manifest, Part } from './manifest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getDatabasePath } from '../db';
@@ -10,6 +11,7 @@ export interface WriterOptions {
   repoId?: string;
   publish?: boolean;
   compress?: boolean;
+  fullSnapshot?: boolean;
   s3?: string;
   storeSource?: boolean;
   scipGuard?: boolean;
@@ -30,7 +32,7 @@ export async function prepareWriter(root: string, opts: WriterOptions, stateless
   if (stateless || opts.publish) {
     const { location } = await import('./distribution');
     location(opts.s3);
-  } else if (opts.s3 || opts.storeSource || opts.compress === false) {
+  } else if (opts.s3 || opts.storeSource || opts.compress === false || opts.fullSnapshot) {
     throw new Error('Add --publish to distribute this index to S3.');
   }
   if (!stateless) {
@@ -45,44 +47,57 @@ export function trackWriter(opts: WriterOptions, kind: 'index' | 'sync', started
   opts.job = startJob(opts.repoId!, kind, started, !!opts.scip?.length);
 }
 
-function sizes(m: Manifest): string {
-  return m.format === 2 ? `${m.gzip.bytes} bytes gzip, ${m.bytes} bytes SQLite` : `${m.bytes} bytes SQLite`;
+function sizes(m: Manifest, transferred: Part[]): string {
+  if (m.format === 1) return `${m.bytes} bytes SQLite`;
+  const bytes = transferred.reduce((sum, p) => sum + p.object.bytes, 0);
+  const deltas = transferred.filter(p => p.kind === 'delta').length;
+  const detail = deltas ? ` (${transferred[0]?.kind === 'gzip' ? 'base + ' : ''}${deltas} delta${deltas === 1 ? '' : 's'})` : '';
+  return `${bytes} bytes gzip${detail}, ${m.bytes} bytes SQLite`;
 }
 
-async function publish(root: string, id: string, opts: WriterOptions, base?: string, builtNow = false): Promise<void> {
+export interface SyncBase { etag: string; file: string }
+
+async function publish(root: string, id: string, opts: WriterOptions, base?: SyncBase, builtNow = false, stateless = false): Promise<void> {
   if (!fs.existsSync(getDatabasePath(root))) throw new Error('Run sqlitecg index before publishing.');
-  const manifest = await withS3(opts.s3, s3 => s3.publish(root, id, {
+  const { manifest, transferred } = await withS3(opts.s3, s3 => s3.publish(root, id, {
     storeSource: opts.storeSource, scipGuard: opts.scipGuard, scip: opts.scip, builtNow, compress: opts.compress,
+    fullSnapshot: opts.fullSnapshot, stateless,
   }, base));
-  console.log(`Published ${id} (${sizes(manifest)}, SQLite SHA-256 ${manifest.sha256})`);
+  console.log(`Published ${id} (${sizes(manifest, transferred)}, SQLite SHA-256 ${manifest.sha256})`);
 }
 
-export async function hydrate(root: string, opts: WriterOptions): Promise<string> {
+export async function hydrate(root: string, opts: WriterOptions): Promise<SyncBase> {
   const id = projectId(root, opts.repoId);
-  const { etag } = await withS3(opts.s3, s3 => s3.pull(id, getDatabasePath(root)));
-  return etag;
+  // Both copies live in the disposable workspace. Sync mutates the working
+  // file, while the untouched download serves as the next delta's base.
+  const file = getDatabasePath(root) + '.base';
+  const { etag } = await withS3(opts.s3, s3 => s3.pull(id, file));
+  fs.copyFileSync(file, getDatabasePath(root), fs.constants.COPYFILE_FICLONE);
+  return { etag, file };
 }
 
 export async function finishWriter(root: string, opts: WriterOptions, kind: 'index' | 'sync',
-  started: string, stateless: boolean, base?: string): Promise<void> {
+  started: string, stateless: boolean, base?: SyncBase): Promise<void> {
   const id = stateless ? projectId(root, opts.repoId) : registerLocal(root, opts.repoId, kind, started, opts.job).id;
-  if (stateless || opts.publish) await publish(root, id, opts, base, true);
+  if (stateless || opts.publish) await publish(root, id, opts, base, true, stateless);
 }
 
 async function pull(s3: Distribution, id?: string, all?: boolean): Promise<void> {
   if (!!id === !!all) throw new Error('Specify a repository ID or --all.');
   for (const repo of id ? [id] : await s3.list()) {
-    const { hit, manifest } = await s3.pull(repo);
-    console.log(hit ? `Cached ${repo} (${manifest.bytes} bytes SQLite)` : `Downloaded ${repo} (${sizes(manifest)})`);
+    const { transferred, manifest } = await s3.pull(repo);
+    console.log(!transferred.length ? `Cached ${repo} (${manifest.bytes} bytes SQLite)` : `Downloaded ${repo} (${sizes(manifest, transferred)})`);
   }
 }
 
 export function registerSqliteCommands(program: Command): void {
+  const fullHelp = 'Publish a new full snapshot without incremental patches';
   const rawHelp = 'Publish an uncompressed SQLite snapshot for older readers';
   for (const command of program.commands) {
     if (['index', 'sync'].includes(command.name())) {
       command.option('--repo-id <id>', 'Local catalog and S3 name, e.g. team/project')
         .option('--publish', 'Publish to S3 after success')
+        .option('--full-snapshot', fullHelp)
         .option('--no-compress', rawHelp)
         .option('--s3 <uri>', 'S3 location for --publish or --no-local-state');
     }
@@ -113,6 +128,7 @@ export function registerSqliteCommands(program: Command): void {
     });
 
   program.command('publish [path]').description('Upload a consistent snapshot of an existing local index')
+    .option('--full-snapshot', fullHelp)
     .option('--no-compress', rawHelp)
     .option('--s3 <uri>', 'Override the configured S3 location')
     .option('--repo-id <id>', 'Publish as this repository ID')
