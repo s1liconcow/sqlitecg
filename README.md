@@ -28,12 +28,13 @@ Use the same build for publishers and readers.
 
 ## Pull this repository's public index
 
-From this checkout, use the built CLI to download the graph and check its status.
+From this checkout, use the installed `sqlitecg` command to download the
+graph and check its status.
 
 ```console
-$ ./dist/bin/sqlitecg.js pull
+$ sqlitecg pull
 Downloaded s1liconcow/sqlitecg (9801715 bytes gzip (base + 1 delta), 48205824 bytes SQLite)
-$ ./dist/bin/sqlitecg.js status
+$ sqlitecg status
 
 SQLiteCG Status — s1liconcow/sqlitecg
 
@@ -73,12 +74,18 @@ Recent runs:
 Query the downloaded graph for a symbol in this repository.
 
 ```sh
-./dist/bin/sqlitecg.js query deltaBudget --repo s1liconcow/sqlitecg
+sqlitecg query deltaBudget --repo s1liconcow/sqlitecg
 ```
 
-`pull` without arguments reads `repoId` and `sqlitecg.publicUrl` from
-[spannercg.json](spannercg.json). From another directory, supply the ID and
-prefix explicitly. This mirror works independently of Cloudflare.
+`pull` without arguments reads the repository ID and public R2 URL from
+[spannercg.json](spannercg.json). From another directory, pass both explicitly.
+
+```sh
+sqlitecg pull s1liconcow/sqlitecg \
+  --url https://pub-c0e3985c6e8c4bb5ba1ef8172f99e95c.r2.dev/indexes
+```
+
+To pull from the GitHub mirror, use its URL.
 
 ```sh
 sqlitecg pull s1liconcow/sqlitecg --url https://raw.githubusercontent.com/s1liconcow/sqlitecg/main/.sqlitecg
@@ -99,20 +106,30 @@ The Git mirror stores a gzip base and bounded deltas as ordinary Git objects.
 Old bases remain in Git history. Use a shallow clone to skip that history.
 To reproduce the build locally, run `npm run build && npm run index:refresh`.
 
-1. Enable public reads on the dedicated R2 bucket from `sqlitecg.r2` using
-   its managed `r2.dev` domain. Set the Actions variables `CLOUDFLARE_ACCOUNT_ID`
-   and `R2_PUBLIC_URL`. Include `/indexes` in the public URL to match the
-   bucket prefix in `spannercg.json`.
-2. Create an R2 Object Read & Write token scoped to this bucket. Save the
-   S3 credentials as the Actions secrets `R2_ACCESS_KEY_ID` and
-   `R2_SECRET_ACCESS_KEY`. Only the publish step receives them.
-3. Run **Refresh SQLiteCG index** on `main`. CI uploads the compressed
-   objects, replays them anonymously, uploads and verifies the manifest,
-   then commits the verified public URL in `spannercg.json`. To publish
-   locally, set the same environment variables and run `npm run index:r2`.
+Trigger an on-demand refresh from the GitHub CLI.
 
-Until the credentials are configured the workflow refreshes the Git mirror.
-After the public URL is committed, missing credentials fail the job.
+```sh
+gh workflow run refresh-index.yml --repo s1liconcow/sqlitecg --ref main
+```
+
+CI publishes to `s3://s1liconcow-sqlitecg/indexes`. It uploads the compressed
+objects, restores the graph over anonymous HTTPS, then uploads and verifies
+the manifest. `spannercg.json` points readers at the verified public URL.
+The publish step reads `CLOUDFLARE_ACCOUNT_ID` from Actions variables and
+receives the S3 credentials from `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+The `R2_PUBLIC_URL` Actions variable supplies the URL on first publication.
+
+To rotate the credentials, create an R2 Object Read & Write token scoped to
+`s1liconcow-sqlitecg`, then enter its S3 credentials at the prompts.
+
+```sh
+gh secret set R2_ACCESS_KEY_ID --repo s1liconcow/sqlitecg
+gh secret set R2_SECRET_ACCESS_KEY --repo s1liconcow/sqlitecg
+```
+
+To publish locally, set `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, and
+`R2_SECRET_ACCESS_KEY` in your environment and run `npm run index:r2`.
+
 Managed `r2.dev` URLs are rate-limited. Everything in this bucket is public,
 including old objects. Use it only for this public graph.
 The snapshots omit the source table but include paths, symbols and comments.
