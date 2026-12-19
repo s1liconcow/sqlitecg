@@ -28,11 +28,52 @@ Use the same build for publishers and readers.
 
 ## Pull this repository's public index
 
-After building the CLI, run these commands in this checkout.
+From this checkout, use the built CLI to download the graph and check its status.
+
+```console
+$ ./dist/bin/sqlitecg.js pull
+Downloaded s1liconcow/sqlitecg (9801715 bytes gzip (base + 1 delta), 48205824 bytes SQLite)
+$ ./dist/bin/sqlitecg.js status
+
+SQLiteCG Status — s1liconcow/sqlitecg
+
+Status:            healthy
+Built:             33m ago   (commit e5d08b94)
+Indexed with:      v25
+
+Location:
+  Storage: SQLite
+  Graph database:   s1liconcow/sqlitecg
+
+Scale:
+  Files:   576
+  Nodes:   11,464
+  Edges:   48,027   (4.2 per node)
+  Languages:
+    typescript   468 files
+    rust         26 files
+    c            21 files
+    terraform    11 files
+    javascript   9 files
+    scala        9 files
+    dart         7 files
+    yaml         5 files
+    … and 13 more
+
+Answer quality:
+  Compiler-verified relationships:  0%
+  SCIP coverage:                    0% (0 files)
+  References resolved:              100%
+
+Recent runs:
+  pull   DONE           e5d08b94 in 0s
+  index  DONE           63cf6ee1 in 3s
+```
+
+Query the downloaded graph for a symbol in this repository.
 
 ```sh
-sqlitecg pull
-sqlitecg query deltaBudget --repo s1liconcow/sqlitecg
+./dist/bin/sqlitecg.js query deltaBudget --repo s1liconcow/sqlitecg
 ```
 
 `pull` without arguments reads `repoId` and `sqlitecg.publicUrl` from
@@ -58,27 +99,22 @@ The Git mirror stores a gzip base and bounded deltas as ordinary Git objects.
 Old bases remain in Git history. Use a shallow clone to skip that history.
 To reproduce the build locally, run `npm run build && npm run index:refresh`.
 
-1. Enable GitHub Actions for the fork. Add the Actions secret
-   `CLOUDFLARE_API_TOKEN` with account read and R2 Admin Read & Write for
-   the target account. R2 must already be activated there. Set the Actions
-   variable `CLOUDFLARE_ACCOUNT_ID` if the token covers multiple accounts.
-2. Run **Refresh SQLiteCG index** on `main`. On first publication, the script
-   uses Cloudflare MCP to create the dedicated bucket from `sqlitecg.r2` and
-   enable public reads on its managed `r2.dev` domain. It refuses to make an
-   existing bucket public. The API uploads the compressed objects first.
-   CI replays them anonymously before uploading and checking the manifest,
-   then commits the verified public URL in `spannercg.json`.
-3. For subsequent runs, set `CLOUDFLARE_ACCOUNT_ID` and replace the setup
-   token with an R2 Object Read & Write API token scoped to this bucket.
-   Only the publish step receives the secret. To publish locally, set the
-   same environment variables and run `npm run index:r2`.
+1. Enable public reads on the dedicated R2 bucket from `sqlitecg.r2` using
+   its managed `r2.dev` domain. Set the Actions variables `CLOUDFLARE_ACCOUNT_ID`
+   and `R2_PUBLIC_URL`. Include `/indexes` in the public URL to match the
+   bucket prefix in `spannercg.json`.
+2. Create an R2 Object Read & Write token scoped to this bucket. Save the
+   S3 credentials as the Actions secrets `R2_ACCESS_KEY_ID` and
+   `R2_SECRET_ACCESS_KEY`. Only the publish step receives them.
+3. Run **Refresh SQLiteCG index** on `main`. CI uploads the compressed
+   objects, replays them anonymously, uploads and verifies the manifest,
+   then commits the verified public URL in `spannercg.json`. To publish
+   locally, set the same environment variables and run `npm run index:r2`.
 
-Until the secret is configured the workflow refreshes the Git mirror.
-After R2 is configured a missing token fails the job. If initial setup stops
-after creating the bucket, verify it in Cloudflare and set
-`sqlitecg.publicUrl` to its public HTTPS prefix including `/indexes` before
-retrying. Managed `r2.dev` URLs are rate-limited. Everything in this bucket
-is public, including old objects. Use it only for this public graph.
+Until the credentials are configured the workflow refreshes the Git mirror.
+After the public URL is committed, missing credentials fail the job.
+Managed `r2.dev` URLs are rate-limited. Everything in this bucket is public,
+including old objects. Use it only for this public graph.
 The snapshots omit the source table but include paths, symbols and comments.
 
 ## Work in a checkout

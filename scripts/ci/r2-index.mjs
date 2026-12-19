@@ -3,18 +3,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { location, manifestKey, objectKey, restoreSnapshot } from '../../dist/sqlite/distribution.js';
 import { parseManifest, parts } from '../../dist/sqlite/manifest.js';
-import { createPublicBucket, execute } from './cloudflare.mjs';
 
 const config = JSON.parse(fs.readFileSync('spannercg.json', 'utf8'));
 const { repoId: id, sqlitecg } = config;
 const { Bucket, prefix } = location(sqlitecg.r2);
-const token = process.env.CLOUDFLARE_API_TOKEN;
-let account = process.env.CLOUDFLARE_ACCOUNT_ID;
+const {
+  CLOUDFLARE_ACCOUNT_ID: account,
+  R2_ACCESS_KEY_ID: accessKeyId,
+  R2_SECRET_ACCESS_KEY: secretAccessKey,
+} = process.env;
 const bootstrap = sqlitecg.publicUrl === 'https://raw.githubusercontent.com/' + id + '/main/.sqlitecg';
 
-async function publish(tmp) {
+async function publish(tmp, s3, base) {
   const pointer = manifestKey(id);
   const local = key => join('.sqlitecg', key);
   const json = fs.readFileSync(local(pointer), 'utf8');
@@ -22,29 +25,11 @@ async function publish(tmp) {
   if (manifest.source || manifest.scip) throw new Error('Expected a graph-only repository index');
   await restoreSnapshot(manifest, async key => fs.createReadStream(local(key)), join(tmp, 'local.sqlite'));
 
-  let base = sqlitecg.publicUrl;
-  if (bootstrap) {
-    const { accountId, domain } = await createPublicBucket(token, account, Bucket);
-    account = accountId;
-    base = 'https://' + domain + '/' + prefix;
-    base = base.replace(/\/$/, '');
-    console.log('Created public R2 bucket at ' + base);
-  } else if (!account) {
-    account = (await execute(token, account, 'async () => ({ accountId })')).accountId;
-  }
-  if (!/^[a-f0-9]{32}$/.test(account) || !/^https:\/\/pub-[a-z0-9-]+\.r2\.dev$/.test(new URL(base).origin)
-      || base + '/' !== new URL(base).origin + '/' + prefix) throw new Error('Check Cloudflare account and public URL');
-
-  // Never send the token to the public host. The API accepts binary objects
-  // using the same bearer token as MCP, so CI needs no separate S3 keys.
   async function put(key) {
-    const api = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/r2/buckets/' + Bucket;
-    const response = await fetch(api + '/objects/' + encodeURIComponent(prefix + key), {
-      method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(120_000),
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
-      body: fs.readFileSync(local(key)),
-    });
-    if (!response.ok || !(await response.json()).success) throw new Error(`Upload of ${key} failed (HTTP ${response.status})`);
+    await s3.send(new PutObjectCommand({
+      Bucket, Key: prefix + key, Body: fs.readFileSync(local(key)),
+      ContentType: key === pointer ? 'application/json' : 'application/octet-stream',
+    }), { abortSignal: AbortSignal.timeout(120_000) });
     console.log('Uploaded ' + key);
   }
 
@@ -85,12 +70,23 @@ async function publish(tmp) {
   console.log('Verified public index at ' + base + '/' + pointer);
 }
 
-if (token) {
+if (accessKeyId && secretAccessKey) {
+  const base = bootstrap ? process.env.R2_PUBLIC_URL : sqlitecg.publicUrl;
+  const origin = base && new URL(base).origin;
+  if (!/^[a-f0-9]{32}$/.test(account) || !/^https:\/\/pub-[a-z0-9-]+\.r2\.dev$/.test(origin)
+      || base + '/' !== origin + '/' + prefix) throw new Error('Check CLOUDFLARE_ACCOUNT_ID and the public R2 URL');
+  const s3 = new S3Client({
+    region: 'auto', endpoint: `https://${account}.r2.cloudflarestorage.com`, forcePathStyle: true,
+    credentials: { accessKeyId, secretAccessKey }, requestChecksumCalculation: 'WHEN_REQUIRED',
+  });
   const tmp = fs.mkdtempSync(join(tmpdir(), 'sqlitecg-r2-'));
-  try { await publish(tmp); }
-  finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-} else if (bootstrap && process.argv.includes('--allow-git-only')) {
-  console.warn('::warning::CLOUDFLARE_API_TOKEN is absent. Updating the Git mirror only.');
+  try { await publish(tmp, s3, base); }
+  finally {
+    s3.destroy();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+} else if (bootstrap && !accessKeyId && !secretAccessKey && process.argv.includes('--allow-git-only')) {
+  console.warn('::warning::R2 credentials are absent. Updating the Git mirror only.');
 } else {
-  throw new Error('Set CLOUDFLARE_API_TOKEN for R2 publishing');
+  throw new Error('Set R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY for R2 publishing');
 }
