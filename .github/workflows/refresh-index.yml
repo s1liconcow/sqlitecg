@@ -1,0 +1,56 @@
+name: Refresh SQLiteCG index
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['.sqlitecg/**']
+  workflow_dispatch:
+
+concurrency:
+  group: sqlitecg-index-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    if: github.repository == 's1liconcow/sqlitecg' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SPANNERCG_NO_DAEMON: '1'
+      SQLITECG_HOME: ${{ github.workspace }}/.ci-sqlitecg
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Refresh and query the committed graph
+        run: |
+          npm run index:refresh
+          npm run index:load
+          node dist/bin/sqlitecg.js query deltaBudget --repo s1liconcow/sqlitecg --json |
+            jq -e 'any(.[]; .node.name == "deltaBudget")'
+      - name: Publish and verify anonymous R2 downloads
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/ci/r2-index.mjs --allow-git-only
+      - name: Update the Git mirror and public URL
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- .sqlitecg spannercg.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Refresh SQLiteCG index for $(git rev-parse --short HEAD)"
+          gh auth setup-git
+          git push origin HEAD:main
