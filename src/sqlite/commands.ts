@@ -82,12 +82,14 @@ export async function finishWriter(root: string, opts: WriterOptions, kind: 'ind
   if (stateless || opts.publish) await publish(root, id, opts, base, true, stateless);
 }
 
+function reportPull({ manifest, transferred }: { manifest: Manifest; transferred: Part[] }): void {
+  console.log(!transferred.length ? `Cached ${manifest.id} (${manifest.bytes} bytes SQLite)` :
+    `Downloaded ${manifest.id} (${sizes(manifest, transferred)})`);
+}
+
 async function pull(s3: Distribution, id?: string, all?: boolean): Promise<void> {
   if (!!id === !!all) throw new Error('Specify a repository ID or --all.');
-  for (const repo of id ? [id] : await s3.list()) {
-    const { transferred, manifest } = await s3.pull(repo);
-    console.log(!transferred.length ? `Cached ${repo} (${manifest.bytes} bytes SQLite)` : `Downloaded ${repo} (${sizes(manifest, transferred)})`);
-  }
+  for (const repo of id ? [id] : await s3.list()) reportPull(await s3.pull(repo));
 }
 
 export function registerSqliteCommands(program: Command): void {
@@ -139,11 +141,20 @@ export function registerSqliteCommands(program: Command): void {
       await publish(root, projectId(root, opts.repoId), opts);
     });
 
-  program.command('pull [id]').description('Download or refresh the local cache from S3')
-    .option('--all', 'Download every repository')
+  program.command('pull [id]').description('Refresh from S3 or use the public index in spannercg.json')
+    .option('--all', 'Download every repository from S3')
     .option('--s3 <uri>', 'Override the configured S3 location')
-    .action(async (id: string | undefined, opts: { all?: boolean; s3?: string }) =>
-      withS3(opts.s3, s3 => pull(s3, id, opts.all)));
+    .option('--url <url>', 'Public HTTPS prefix for an anonymous download')
+    .action(async (id: string | undefined, opts: { all?: boolean; s3?: string; url?: string }) => {
+      if (opts.url !== undefined && (opts.s3 || opts.all)) throw new Error('Use --url separately from --s3 and --all.');
+      if (opts.url !== undefined || (!id && !opts.all && !opts.s3)) {
+        const { publicConfig, pullPublic } = await import('./public');
+        const target = id ? { id, url: opts.url! } : publicConfig();
+        reportPull(await pullPublic(target.id, opts.url ?? target.url));
+        return;
+      }
+      await withS3(opts.s3, s3 => pull(s3, id, opts.all));
+    });
 
   program.command('drop-repo <id>').description('Unregister an index locally or remove its S3 manifest')
     .option('-y, --yes', 'Confirm removal')

@@ -28,7 +28,7 @@ export function location(uri = s3Location()): { Bucket: string; prefix: string }
   return { Bucket: parts[1]!, prefix: prefix ? prefix + '/' : '' };
 }
 
-async function digest(file: string): Promise<string> {
+export async function digest(file: string): Promise<string> {
   const hash = createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
@@ -38,7 +38,7 @@ async function matches(file: string, expected: FileIdentity): Promise<boolean> {
   return fs.existsSync(file) && fs.statSync(file).size === expected.bytes && await digest(file) === expected.sha256;
 }
 
-function objectKey(part: Part): string {
+export function objectKey(part: Part): string {
   const ext = { raw: 'sqlite', gzip: 'sqlite.gz', delta: 'delta.gz' }[part.kind];
   return 'objects/' + part.object.sha256 + '.' + ext;
 }
@@ -72,7 +72,7 @@ function checkStream(expected: FileIdentity | number): Transform {
 
 // A SQLite snapshot must include committed WAL pages. Never copy a live .db
 // file on its own. VACUUM INTO also excludes deleted pages from the upload.
-function snapshot(root: string, output: string, includeSource: boolean): void {
+export function snapshot(root: string, output: string, includeSource: boolean): void {
   const lock = new FileLock(path.join(getCodeGraphDir(root), 'spannercg.lock'));
   lock.acquire();
   try {
@@ -107,7 +107,7 @@ function snapshot(root: string, output: string, includeSource: boolean): void {
   } finally { db.close(); }
 }
 
-function verifyDatabase(file: string, manifest: Snapshot): void {
+export function verifyDatabase(file: string, manifest: Snapshot): void {
   const { db } = createDatabase(file, { readOnly: true });
   try {
     db.exec('PRAGMA trusted_schema=OFF');
@@ -120,6 +120,92 @@ function verifyDatabase(file: string, manifest: Snapshot): void {
     db.prepare('SELECT source, target, kind FROM edges LIMIT 1').get();
     if (!!inspectIndex(file).scip !== manifest.scip) throw new Error('SCIP metadata mismatch');
   } finally { db.close(); }
+}
+
+export function manifestKey(id: string): string {
+  return 'repos/' + Buffer.from(checkId(id)).toString('base64url') + '.json';
+}
+
+export async function encodeSnapshot(file: string, info: Snapshot, prev: Manifest | undefined,
+  prior: string | undefined, raw: boolean, full: boolean): Promise<{ manifest: Manifest; body?: string }> {
+  if (raw) return { manifest: { ...info, format: 1 }, body: file };
+  if (!full && prev && prev.format !== 1 && prev.sha256 === info.sha256) {
+    return { manifest: { ...prev, ...info } };
+  }
+  const budget = !full && prev ? deltaBudget(prev, info) : 0;
+  if (prev && prior && budget > 0 && fs.existsSync(prior)) {
+    // Pin the file before verifying it. Another publisher may atomically
+    // replace its cached copy between hashing and reading the delta input.
+    const pinned = file + '.prior';
+    fs.copyFileSync(prior, pinned, fs.constants.COPYFILE_FICLONE);
+    if (await matches(pinned, prev)) {
+      const body = file + '.delta.gz';
+      const gzip = await compress(encodeDelta(pinned, file), body);
+      if (gzip.bytes <= budget) return { manifest: appendDelta(prev, info, gzip), body };
+    }
+  }
+  const body = file + '.gz';
+  return { manifest: { ...info, format: 2, gzip: await compress(fs.createReadStream(file), body) }, body };
+}
+
+async function download(stream: Readable, part: Part, file: string, prior?: string): Promise<void> {
+  const output = (dest: string) => fs.createWriteStream(dest, { mode: 0o600, flags: 'wx' });
+  const check = checkStream(part.result);
+  if (part.kind === 'raw') {
+    await pipeline(stream, check, output(file));
+  } else if (part.kind === 'gzip') {
+    await pipeline(stream, checkStream(part.object), createGunzip(), check, output(file));
+  } else {
+    const patch = file + '.delta';
+    await pipeline(stream, checkStream(part.object), createGunzip(),
+      checkStream(maxPatchBytes(part.result.bytes)), output(patch));
+    if (!prior) throw new Error('Missing SQLiteCG delta base');
+    await pipeline(decodeDelta(prior, patch, part.result.bytes), check, output(file));
+    fs.unlinkSync(patch);
+  }
+}
+
+// A scratch destination lets CI restore a base without registering it in a user's catalog.
+export async function restoreSnapshot(manifest: Manifest, open: (key: string) => Promise<Readable>, scratch?: string) {
+  const { id } = manifest;
+  const dir = scratch ? path.dirname(scratch) : path.join(sqliteHome(), 'cache');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const cached = (raw: FileIdentity) => path.join(dir, raw.sha256 + '.sqlite');
+  const file = scratch ?? cached(manifest);
+  const chain = parts(manifest);
+  // Start at the newest verified local ancestor. A cold, corrupt or
+  // out-of-date cache falls back to the complete base and its suffix.
+  let start = 0;
+  if (!scratch) {
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const { result } = chain[i]!;
+      if (await matches(cached(result), result)) { start = i + 1; break; }
+    }
+  }
+  const transferred = chain.slice(start);
+  if (!transferred.length) {
+    verifyDatabase(file, manifest);
+  } else {
+    const tmp = fs.mkdtempSync(path.join(dir, '.download-'));
+    try {
+      let prior = start ? cached(chain[start - 1]!.result) : undefined;
+      for (const [i, part] of transferred.entries()) {
+        const next = path.join(tmp, i + '.sqlite');
+        await download(await open(objectKey(part)), part, next, prior);
+        if (i > 0 && prior) fs.unlinkSync(prior); // Only disposable intermediates.
+        prior = next;
+      }
+      verifyDatabase(prior!, manifest);
+      fs.renameSync(prior!, file);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+  if (!scratch) {
+    register({
+      id, file, root: null, updated: manifest.published, revision: manifest.revision,
+      source: Number(manifest.source), ...inspectIndex(file),
+    }, 'pull', manifest.published);
+  }
+  return { manifest, transferred };
 }
 
 export class Distribution {
@@ -138,7 +224,7 @@ export class Distribution {
   }
 
   private pointer(id: string) {
-    return this.object('repos/' + Buffer.from(checkId(id)).toString('base64url') + '.json');
+    return this.object(manifestKey(id));
   }
 
   async list(): Promise<string[]> {
@@ -176,28 +262,6 @@ export class Distribution {
     return path.join(sqliteHome(), 'published', key + '.sqlite');
   }
 
-  private async encode(file: string, info: Snapshot, prev: Manifest | undefined,
-    prior: string | undefined, raw: boolean, full: boolean): Promise<{ manifest: Manifest; body?: string }> {
-    if (raw) return { manifest: { ...info, format: 1 }, body: file };
-    if (!full && prev && prev.format !== 1 && prev.sha256 === info.sha256) {
-      return { manifest: { ...prev, ...info } };
-    }
-    const budget = !full && prev ? deltaBudget(prev, info) : 0;
-    if (prev && prior && budget > 0 && fs.existsSync(prior)) {
-      // Pin the file before verifying it. Another publisher may atomically
-      // replace its cached copy between hashing and reading the delta input.
-      const pinned = file + '.prior';
-      fs.copyFileSync(prior, pinned, fs.constants.COPYFILE_FICLONE);
-      if (await matches(pinned, prev)) {
-        const body = file + '.delta.gz';
-        const gzip = await compress(encodeDelta(pinned, file), body);
-        if (gzip.bytes <= budget) return { manifest: appendDelta(prev, info, gzip), body };
-      }
-    }
-    const body = file + '.gz';
-    return { manifest: { ...info, format: 2, gzip: await compress(fs.createReadStream(file), body) }, body };
-  }
-
   async publish(root: string, id: string, opts: {
     storeSource?: boolean; scipGuard?: boolean; scip?: string[]; builtNow: boolean; compress?: boolean;
     fullSnapshot?: boolean; stateless?: boolean;
@@ -226,7 +290,7 @@ export class Distribution {
         bytes: fs.statSync(file).size, sha256: await digest(file), source: !!opts.storeSource, scip: !!details.scip,
       };
       verifyDatabase(file, info);
-      const { manifest, body } = await this.encode(file, info, previous?.manifest,
+      const { manifest, body } = await encodeSnapshot(file, info, previous?.manifest,
         base?.file ?? saved, opts.compress === false, !!opts.fullSnapshot);
       const json = JSON.stringify(manifest);
       if (Buffer.byteLength(json) > MAX_MANIFEST_BYTES) throw new Error('Oversized SQLiteCG manifest');
@@ -261,67 +325,13 @@ export class Distribution {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
 
-  private async download(part: Part, file: string, prior?: string): Promise<void> {
-    const res = await this.client.send(new GetObjectCommand(this.object(objectKey(part))));
-    if (!res.Body) throw new Error('Missing S3 object body');
-    const stream = res.Body as Readable;
-    const output = (dest: string) => fs.createWriteStream(dest, { mode: 0o600, flags: 'wx' });
-    const check = checkStream(part.result);
-    if (part.kind === 'raw') {
-      await pipeline(stream, check, output(file));
-    } else if (part.kind === 'gzip') {
-      await pipeline(stream, checkStream(part.object), createGunzip(), check, output(file));
-    } else {
-      const patch = file + '.delta';
-      await pipeline(stream, checkStream(part.object), createGunzip(),
-        checkStream(maxPatchBytes(part.result.bytes)), output(patch));
-      if (!prior) throw new Error('Missing SQLiteCG delta base');
-      await pipeline(decodeDelta(prior, patch, part.result.bytes), check, output(file));
-      fs.unlinkSync(patch);
-    }
-  }
-
-  // A scratch destination is used only by stateless CI sync. End-user pulls
-  // install into a content-addressed cache and switch the catalog last.
   async pull(id: string, scratch?: string) {
     const { manifest, etag } = await this.read(id);
-    const dir = scratch ? path.dirname(scratch) : path.join(sqliteHome(), 'cache');
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const cached = (raw: FileIdentity) => path.join(dir, raw.sha256 + '.sqlite');
-    const file = scratch ?? cached(manifest);
-    const chain = parts(manifest);
-    // Start at the newest verified local ancestor. A cold, corrupt or
-    // out-of-date cache falls back to the complete base and its suffix.
-    let start = 0;
-    if (!scratch) {
-      for (let i = chain.length - 1; i >= 0; i--) {
-        const { result } = chain[i]!;
-        if (await matches(cached(result), result)) { start = i + 1; break; }
-      }
-    }
-    const transferred = chain.slice(start);
-    if (!transferred.length) {
-      verifyDatabase(file, manifest);
-    } else {
-      const tmp = fs.mkdtempSync(path.join(dir, '.download-'));
-      try {
-        let prior = start ? cached(chain[start - 1]!.result) : undefined;
-        for (const [i, part] of transferred.entries()) {
-          const next = path.join(tmp, i + '.sqlite');
-          await this.download(part, next, prior);
-          if (i > 0 && prior) fs.unlinkSync(prior); // Only disposable intermediates.
-          prior = next;
-        }
-        verifyDatabase(prior!, manifest);
-        fs.renameSync(prior!, file);
-      } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-    }
-    if (!scratch) {
-      register({
-        id, file, root: null, updated: manifest.published, revision: manifest.revision,
-        source: Number(manifest.source), ...inspectIndex(file),
-      }, 'pull', manifest.published);
-    }
-    return { manifest, etag, transferred };
+    const result = await restoreSnapshot(manifest, async key => {
+      const res = await this.client.send(new GetObjectCommand(this.object(key)));
+      if (!res.Body) throw new Error('Missing S3 object body');
+      return res.Body as Readable;
+    }, scratch);
+    return { ...result, etag };
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@s1liconcow/sqlitecg",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "description": "Query code graphs locally with SQLite. Search symbols, explore call paths, and cache team indexes distributed through S3.",
   "repository": {
     "type": "git",
@@ -30,6 +30,9 @@
     "prepublishOnly": "npm run build",
     "build": "tsc && npm run copy-assets && node -e \"for (const bin of ['codegraph', 'sqlitecg']) require('fs').chmodSync('dist/bin/' + bin + '.js', 0o755)\"",
     "copy-assets": "node -e \"const fs=require('fs');fs.mkdirSync('dist/db',{recursive:true});fs.copyFileSync('src/db/schema.sql','dist/db/schema.sql');fs.copyFileSync('src/db/schema.spanner.sql','dist/db/schema.spanner.sql');fs.mkdirSync('dist/registry',{recursive:true});fs.copyFileSync('src/registry/schema.registry.sql','dist/registry/schema.registry.sql');fs.mkdirSync('terraform/modules/spannercg/schemas',{recursive:true});fs.copyFileSync('src/db/schema.spanner.sql','terraform/modules/spannercg/schemas/schema.spanner.sql');fs.copyFileSync('src/registry/schema.registry.sql','terraform/modules/spannercg/schemas/schema.registry.sql');fs.mkdirSync('dist/extraction/wasm',{recursive:true});fs.readdirSync('src/extraction/wasm').filter(f=>f.endsWith('.wasm')).forEach(f=>fs.copyFileSync('src/extraction/wasm/'+f,'dist/extraction/wasm/'+f))\"",
+    "index:refresh": "node scripts/ci/repo-index.mjs refresh",
+    "index:load": "node scripts/ci/repo-index.mjs load",
+    "index:r2": "node scripts/ci/r2-index.mjs",
     "dev": "tsc --watch",
     "build:kernel": "bash scripts/build-kernel.sh",
     "cli": "npm run build && node dist/bin/sqlitecg.js",

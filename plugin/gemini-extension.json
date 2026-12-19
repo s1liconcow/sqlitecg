@@ -1,6 +1,6 @@
 {
   "name": "sqlitecg",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "description": "Query code graphs locally with SQLite. Search symbols, explore call paths, and cache team indexes distributed through S3.",
   "contextFileName": "SPANNERCG.md",
   "mcpServers": {

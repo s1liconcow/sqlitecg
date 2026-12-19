@@ -26,6 +26,61 @@ without a registry, run `npm pack` after the build and install the generated
 tarball with `npm install --global /path/to/archive.tgz` on each machine.
 Use the same build for publishers and readers.
 
+## Pull this repository's public index
+
+After building the CLI, run these commands in this checkout.
+
+```sh
+sqlitecg pull
+sqlitecg query deltaBudget --repo s1liconcow/sqlitecg
+```
+
+`pull` without arguments reads `repoId` and `sqlitecg.publicUrl` from
+[spannercg.json](spannercg.json). From another directory, supply the ID and
+prefix explicitly. This mirror works independently of Cloudflare.
+
+```sh
+sqlitecg pull s1liconcow/sqlitecg --url https://raw.githubusercontent.com/s1liconcow/sqlitecg/main/.sqlitecg
+```
+
+Public pulls use anonymous HTTPS. They check sizes, SHA-256 hashes and
+SQLite integrity before updating the local catalog. Subsequent pulls fetch
+only missing patches. Use a trusted publisher, since the manifest supplies
+the hashes. Run `npm run index:load` to load the committed copy offline.
+If you also maintain a writable local index, give it a different repository ID.
+
+### Refresh the mirror and publish to Cloudflare R2
+
+The [refresh workflow](.github/workflows/refresh-index.yml) runs on pushes to
+`main` and on manual dispatch. It archives tracked files at HEAD, excludes
+`.sqlitecg/`, syncs from the previous graph and tests a query before publishing.
+The Git mirror stores a gzip base and bounded deltas as ordinary Git objects.
+Old bases remain in Git history. Use a shallow clone to skip that history.
+To reproduce the build locally, run `npm run build && npm run index:refresh`.
+
+1. Enable GitHub Actions for the fork. Add the Actions secret
+   `CLOUDFLARE_API_TOKEN` with account read and R2 Admin Read & Write for
+   the target account. R2 must already be activated there. Set the Actions
+   variable `CLOUDFLARE_ACCOUNT_ID` if the token covers multiple accounts.
+2. Run **Refresh SQLiteCG index** on `main`. On first publication, the script
+   uses Cloudflare MCP to create the dedicated bucket from `sqlitecg.r2` and
+   enable public reads on its managed `r2.dev` domain. It refuses to make an
+   existing bucket public. The API uploads the compressed objects first.
+   CI replays them anonymously before uploading and checking the manifest,
+   then commits the verified public URL in `spannercg.json`.
+3. For subsequent runs, set `CLOUDFLARE_ACCOUNT_ID` and replace the setup
+   token with an R2 Object Read & Write API token scoped to this bucket.
+   Only the publish step receives the secret. To publish locally, set the
+   same environment variables and run `npm run index:r2`.
+
+Until the secret is configured the workflow refreshes the Git mirror.
+After R2 is configured a missing token fails the job. If initial setup stops
+after creating the bucket, verify it in Cloudflare and set
+`sqlitecg.publicUrl` to its public HTTPS prefix including `/indexes` before
+retrying. Managed `r2.dev` URLs are rate-limited. Everything in this bucket
+is public, including old objects. Use it only for this public graph.
+The snapshots omit the source table but include paths, symbols and comments.
+
 ## Work in a checkout
 
 ```sh

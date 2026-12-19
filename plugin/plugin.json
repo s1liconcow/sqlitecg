@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sqlitecg",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "description": "Query code graphs locally with SQLite. Search symbols, explore call paths, and cache team indexes distributed through S3.",
   "author": {
     "name": "SQLiteCG contributors",

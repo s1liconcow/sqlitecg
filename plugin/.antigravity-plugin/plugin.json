@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "sqlitecg",
   "displayName": "SQLiteCG",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "description": "Query code graphs locally with SQLite. Search symbols, explore call paths, and cache team indexes distributed through S3.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

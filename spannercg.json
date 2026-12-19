@@ -1,0 +1,8 @@
+{
+  "repoId": "s1liconcow/sqlitecg",
+  "sqlitecg": {
+    "r2": "s3://s1liconcow-sqlitecg/indexes",
+    "publicUrl": "https://raw.githubusercontent.com/s1liconcow/sqlitecg/main/.sqlitecg"
+  },
+  "exclude": [".sqlitecg/**"]
+}
